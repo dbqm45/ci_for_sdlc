@@ -82,6 +82,9 @@ export interface AppOptions {
   betaLocal?: boolean;
 }
 
+/** Task pre-checks (POST /check) one client may run per minute, across all workspaces. */
+export const CHECKS_PER_MINUTE = 30;
+
 /** A workspace's part of the pdi changes: its analysis and the changes of its stories. */
 interface ChangePart {
   w: Workspace;
@@ -490,13 +493,15 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   );
 
   // ------------------------------------------------------------------ the routes of a workspace
+  /** Task pre-checks per client: each one analyses the workspace's project and may call the AI. */
+  const checkAllowed = applicationLimiter(CHECKS_PER_MINUTE, 60_000);
   await app.register(
     async (scope) => {
       // `default` belongs to the first organization: for a person of another one it does not exist.
       scope.addHook('preHandler', async (req) => {
         if (!visible(req, main)) throw httpError(404, `No workspace ${DEFAULT_WORKSPACE}`);
       });
-      await workspaceRoutes(scope, { of: () => main, connect });
+      await workspaceRoutes(scope, { of: () => main, connect, checkAllowed });
     },
     { prefix: '/api' },
   );
@@ -514,7 +519,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
         const w = workspaces.get(id);
         if (!w || !visible(req, w)) throw httpError(404, `No workspace ${id}`);
       });
-      await workspaceRoutes(scope, { of: (req: FastifyRequest) => workspaces.get((req.params as { ws: string }).ws)!, connect });
+      await workspaceRoutes(scope, { of: (req: FastifyRequest) => workspaces.get((req.params as { ws: string }).ws)!, connect, checkAllowed });
     },
     { prefix: '/api/w/:ws' },
   );

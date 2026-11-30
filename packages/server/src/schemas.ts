@@ -123,6 +123,25 @@ export const humanQuestionParams = obj({ key: str(64, { pattern: '^[A-Za-z0-9][A
 export const answerActionBody = obj({ action: { enum: ['accept', 'edit', 'reject'] }, answer: str(5000), by: str(200) }, ['action']);
 export const answerParams = obj({ key: str(64, { pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }), proposalId: str(128, { minLength: 1 }) }, ['key', 'proposalId']);
 
+/**
+ * The pre-check of a task given as text (POST /check): stateless, nothing is stored. Criteria as a list or as one text
+ * with one criterion per line.
+ */
+export const CHECK_LIMITS = { title: 300, description: 20_000, criteria: 50, criterion: 2_000, criteriaText: 20_000, relatedKeys: 20 } as const;
+export const checkBody = obj(
+  {
+    title: str(CHECK_LIMITS.title, { minLength: 1, pattern: '\\S' }),
+    description: str(CHECK_LIMITS.description),
+    acceptanceCriteria: { anyOf: [{ type: 'array', maxItems: CHECK_LIMITS.criteria, items: str(CHECK_LIMITS.criterion) }, str(CHECK_LIMITS.criteriaText)] },
+    type: { enum: ISSUE_TYPES },
+    relatedKeys: { type: 'array', maxItems: CHECK_LIMITS.relatedKeys, items: str(64, { pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }) },
+    ai: bool,
+  },
+  ['title'],
+);
+/** A read sent as POST (its body is too large for a query): the read token or the admin token, never only the admin token. */
+export const READ_POST = { security: [{ readToken: [] }, { adminToken: [] }] as Record<string, string[]>[] };
+
 export const impactQuery = obj({ q: str(500) });
 /** D9: the suite decisions of a change and/or matching words. */
 export const suiteDecisionsQuery = obj({ change: str(40), q: str(500) });

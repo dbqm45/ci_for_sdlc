@@ -37,19 +37,24 @@ Lista bieżąca (zaczęta 28.10.2026, uzupełniana; daty przy pozycjach). Stan c
 - [ ] **MCP: sprawdzenie zlecenia przed pracą (prekontrola dla fabryki tf).** Cel (właściciel, 2026-11-09): gdy
       zlecam coś do zrobienia w fabryce tf, Quorum przez MCP wykrywa niejasności, sprzeczności i braki **zanim**
       persona zacznie pracę, a fabryka pokazuje je i pyta. Strona tf: `docs/todo.md` w dbqm45/tf („Prekontrola
-      zlecenia przez Quorum”). Po stronie ci_for_sdlc:
-      - **Element z kluczem** (TSK-n, CHG-n, klucz Jiry): wystarczają istniejące narzędzia `get_item_readiness`
-        i `list_decisions` — do dopisania w README MCP jako zalecany przebieg „przed pracą”.
-      - **Zlecenie bez klucza (sam tekst):** nowe narzędzie MCP `check_task` (tylko do odczytu) nad nową trasą
-        `POST /api/check` (bezstanowa: tytuł, opis, kryteria, opcjonalne klucze powiązanych elementów i
-        przestrzeń) — uruchamia reguły (REQ, ERR, ARCH, DES, CON…) i opcjonalnie recenzję AI na szkicu złożonym
-        z tekstu i kontekstu przestrzeni, **niczego nie zapisuje** (bez decyzji, migawki i dryfu), zwraca
-        ustalenia z pytaniami i dowodami oraz sprzeczności z aktywnymi decyzjami. Uprawnienie: token odczytu
-        (`CI_READ_TOKEN`), limit wywołań i limit AI przestrzeni (beta T4).
-      - Odpowiedź w kształcie, który fabryka pokaże człowiekowi bez przeróbek: `blocking[]`, `questions[]`
-        (z opcjami), `conflicts[]` (decyzja, cytat), `readiness`.
-      - Testy: kontrakt narzędzia MCP, trasa bez zapisu (stan magazynu przed i po identyczny), przypadki z
-        `AI-QUALITY-PLAN.md` jako zlecenia tekstowe.
+      zlecenia przez Quorum”). Po stronie ci_for_sdlc (2026-11-30: wszystko poza ostatnim punktem):
+  - [x] **Element z kluczem** (TSK-n, CHG-n, klucz Jiry): istniejące narzędzia `get_item_readiness` i
+        `list_decisions` — opisane w [`packages/mcp/README.md`](packages/mcp/README.md) („Before work”).
+  - [x] **Zlecenie bez klucza (sam tekst):** narzędzie MCP `check_task` (tylko do odczytu) nad trasą
+        `POST /api/check` (i `/api/w/:ws/check`; bezstanowa: tytuł, opis, kryteria, typ, klucze powiązanych elementów,
+        `ai`) — szkic `DRAFT-n` w kontekście przestrzeni przechodzi przez te same reguły i politykę
+        (`checkTask()` w `packages/core/src/check-task.ts`), a to, co zlecenie stwierdza, porównywane jest z
+        aktywnymi decyzjami; recenzja AI tylko szkicu (historyjka, błąd), w limicie AI przestrzeni (beta T4).
+        Niczego nie zapisuje (bez decyzji, migawki, dryfu i historii); jedynie wywołanie AI trafia do audytu, jak
+        każde. Uprawnienie: token odczytu (`CI_READ_TOKEN`) albo sesja z rolą Viewer; 30 sprawdzeń na minutę na
+        klienta.
+  - [x] Odpowiedź w kształcie, który fabryka pokaże człowiekowi bez przeróbek: `readiness`, `blocking[]` (reguła,
+        waga, opis, pytanie, dowody z cytatem), `attention[]`, `questions[]` (z opcjami), `conflicts[]` (decyzja,
+        cytat, cytat zlecenia, dlaczego), `notes[]`.
+  - [x] Testy: kontrakt narzędzia MCP (`packages/mcp/test`), trasa bez zapisu — pliki magazynu przed i po identyczne
+        (`packages/server/test/check.test.ts`).
+  - [ ] Przypadki z [`docs/AI-QUALITY-PLAN.md`](docs/AI-QUALITY-PLAN.md) jako zlecenia tekstowe (do zestawu
+        `npm run eval:ai`).
 - [ ] **Pierwszy płatny przebieg ewaluacji recenzenta AI (wstrzymany).** Telemetria i zestaw 14 przypadków są w
       `main` (#91, `docs/AI-QUALITY-PLAN.md`). Brakuje klucza `ANTHROPIC_API_KEY` w środowisku, w którym uruchamiamy
       przebieg. Po dodaniu klucza: `npm run eval:ai -- --paid --config anthropic:claude-haiku-5-5:low --config

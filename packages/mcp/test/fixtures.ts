@@ -14,13 +14,19 @@ export interface Canned {
 export interface FakeApi {
   url: string;
   requests: { path: string; headers: IncomingMessage['headers'] }[];
+  /** Method and body of every request, in order (the body is '' for a GET). */
+  sent: { method: string; path: string; body: string }[];
   close: () => Promise<void>;
 }
 
 export async function fakeApi(routes: Record<string, Canned | (() => Canned)>): Promise<FakeApi> {
   const requests: FakeApi['requests'] = [];
-  const server: Server = createServer((req, res) => {
+  const sent: FakeApi['sent'] = [];
+  const server: Server = createServer(async (req, res) => {
     requests.push({ path: req.url ?? '', headers: req.headers });
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    sent.push({ method: req.method ?? '', path: req.url ?? '', body: Buffer.concat(chunks).toString('utf8') });
     const route = routes[req.url ?? ''];
     const c: Canned = typeof route === 'function' ? route() : (route ?? { status: 404, body: { status: 404, detail: `No route ${req.url}` } });
     const json = c.raw === undefined;
@@ -29,7 +35,7 @@ export async function fakeApi(routes: Record<string, Canned | (() => Canned)>): 
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
-  return { url: `http://127.0.0.1:${port}`, requests, close: () => new Promise((resolve) => server.close(() => resolve())) };
+  return { url: `http://127.0.0.1:${port}`, requests, sent, close: () => new Promise((resolve) => server.close(() => resolve())) };
 }
 
 const finding = (over: Record<string, unknown>) => ({

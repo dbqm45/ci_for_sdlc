@@ -10,6 +10,8 @@ export const atLeast = (role: Role, need: Role) => RANK[role] >= RANK[need];
  * `:x` matches one segment. A route that changes state and is not listed needs Owner; reads need Viewer.
  */
 const ROUTE_ROLES: Record<string, Role> = {
+  // A read sent as POST (its body is a whole task): anyone who reads may check a task before work; nothing is stored.
+  'POST /check': 'viewer',
   // Member: analysis, decisions, approvals, answers.
   'POST /analyze': 'member',
   'POST /items/:key/ai-review': 'member',

@@ -4,6 +4,7 @@ export * from './decisions.js';
 export * from './graph.js';
 export * from './project.js';
 export * from './impact.js';
+export * from './check-task.js';
 export { tokenize, hash, htmlToText } from './text.js';
 export { extractClaims, findConflicts, formatClaimValue, ATTRIBUTE_LABELS, GENERAL_CLAIM_PACK, type ClaimPack, type ClaimExtractor } from './analysis/claims.js';
 export { EV_CLAIM_PACK } from './analysis/claim-pack-ev.js';

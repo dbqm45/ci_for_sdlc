@@ -27,6 +27,8 @@ import {
   type SecurityScan,
   type ProjectContext,
   type SemanticOutput,
+  type SemanticAnalyzer,
+  type AiPrices,
   type TestCase,
 } from '@ci/core';
 import { BUDGET_PREFIX, budgeted, effectiveAi, type AiBudget, type AiPlatformConfig } from './ai-budget.js';
@@ -166,6 +168,23 @@ export class Engine extends EventEmitter {
     return ctx;
   }
 
+  /**
+   * The AI reviewer this workspace may use: the platform's model when there is one (T4), within its monthly limit;
+   * none when the workspace says `never` (it sends nothing to a model, the platform's AI included) or has no provider.
+   */
+  aiAnalyzer(settings: Settings): { analyzer?: SemanticAnalyzer; prices: AiPrices } {
+    const platform = this.aiPlatform;
+    const prices = platform?.config?.prices ?? {};
+    if (settings.ai.runOn === 'never') return { prices };
+    const own = createSemanticAnalyzer(effectiveAi(settings.ai, platform?.config), {
+      anthropicApiKey: process.env.ANTHROPIC_API_KEY,
+      openaiApiKey: process.env.OPENAI_API_KEY,
+      azureOpenaiApiKey: process.env.AZURE_OPENAI_API_KEY,
+      customApiKey: process.env.CUSTOM_AI_API_KEY,
+    });
+    return { analyzer: own && platform?.budget ? budgeted(own, platform.budget, platform.workspace, prices) : own, prices };
+  }
+
   /** Serialized analysis run. `aiKeys` = items explicitly requested for AI review. */
   analyze(reason: string, opts: { aiKeys?: string[] } = {}): Promise<AnalysisResult> {
     const run = this.queue.then(() => this.doAnalyze(reason, opts));
@@ -181,18 +200,7 @@ export class Engine extends EventEmitter {
       const [context, stored, approvals, previous, humanQuestions] = await Promise.all([this.loadContext(settings), this.store.decisions().then(activeDecisions), this.store.approvals(), this.store.snapshot(), this.store.humanQuestions()]);
       const decisions = withRepoDecisions(stored, context);
 
-      const platform = this.aiPlatform;
-      const aiConfig = effectiveAi(settings.ai, platform?.config);
-      const prices = platform?.config?.prices ?? {};
-      const own = createSemanticAnalyzer(aiConfig, {
-        anthropicApiKey: process.env.ANTHROPIC_API_KEY,
-        openaiApiKey: process.env.OPENAI_API_KEY,
-        azureOpenaiApiKey: process.env.AZURE_OPENAI_API_KEY,
-        customApiKey: process.env.CUSTOM_AI_API_KEY,
-      });
-      // `never`: this workspace sends nothing to a model, the platform's AI included (confidentiality).
-      const allowed = settings.ai.runOn === 'never' ? undefined : own;
-      const analyzer = allowed && platform?.budget ? budgeted(allowed, platform.budget, platform.workspace, prices) : allowed;
+      const { analyzer, prices } = this.aiAnalyzer(settings);
       this.aiCache ??= await this.store.aiCache();
       const cacheSize = this.aiCache.size;
       const audits: Promise<void>[] = [];

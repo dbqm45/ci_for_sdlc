@@ -71,6 +71,13 @@ const bearerOf = (req: FastifyRequest) => {
 const OPEN_READS = new Set(['/api/health', '/api/connections/atlassian/callback', '/api/auth/me', '/api/beta']);
 /** Changes anyone may send: the beta application form (validated, rate limited and stored for an operator only). */
 const PUBLIC_WRITES = new Set(['/api/beta/apply', '/api/beta/confirm']);
+/**
+ * Reads sent as POST because their input is a whole text: the task pre-check (`POST /check`, per workspace too). The
+ * read token suffices and a session needs only the Viewer role; nothing is stored. The Origin is still checked, since
+ * a browser sends it with any POST and a check may spend the workspace's AI budget.
+ */
+const READ_POSTS = /^\/api(?:\/w\/[^/]+)?\/check$/;
+const isReadPost = (req: FastifyRequest) => req.method === 'POST' && READ_POSTS.test(routedPath(req.url));
 /** Accounts mode: reachable without a session, so a browser can log in. */
 const LOGIN_READS = new Set([...OPEN_READS, '/api/auth/login', '/api/auth/suite/login', '/api/auth/suite/callback']);
 
@@ -101,7 +108,7 @@ export function registerGuards(app: FastifyInstance, cfg: GuardConfig) {
 
   /** Accounts mode: machines with a bearer token, people with a session and a role strong enough for the route. */
   const accountsGuard = async (req: FastifyRequest, host: string) => {
-    const mutating = MUTATING.has(req.method);
+    const mutating = MUTATING.has(req.method) && !isReadPost(req);
     const given = bearerOf(req);
     if (given || req.headers.authorization) {
       if (cfg.adminToken && sameSecret(given, cfg.adminToken)) {
@@ -119,7 +126,7 @@ export function registerGuards(app: FastifyInstance, cfg: GuardConfig) {
       if (!mutating && LOGIN_READS.has(routedPath(req.url))) return;
       throw httpError(401, 'Log in first.');
     }
-    if (mutating) {
+    if (MUTATING.has(req.method)) {
       const origin = req.headers.origin;
       if (!origin || origin === 'null') throw httpError(403, 'Origin header required: changes with a session come only from the app in a browser.');
       checkOrigin(req, host);
@@ -146,7 +153,9 @@ export function registerGuards(app: FastifyInstance, cfg: GuardConfig) {
       return;
     }
     if (accounts) return accountsGuard(req, host);
-    if (!MUTATING.has(req.method)) {
+    const readPost = isReadPost(req);
+    if (readPost) checkOrigin(req, host);
+    if (!MUTATING.has(req.method) || readPost) {
       const given = bearerOf(req);
       // A read with the admin token says so, for what only an admin may see (e.g. the webhook URLs with their secret).
       if (cfg.adminToken && given && sameSecret(given, cfg.adminToken)) {

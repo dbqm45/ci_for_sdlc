@@ -18,13 +18,53 @@ delivery state (ShipScope). Read only. Plan: [`docs/MCP-K1-PLAN.md`](../../docs/
 | `list_drift` | `key`, `limit` (optional, 20 by default) | What changed in the sources and which items it affects, newest first |
 | `list_rules` | — | The rules: id, name, what they check, item types |
 | `get_pdi_status` | — | The link to pdi: events sent and received, the last readiness sent, events waiting |
+| `check_task` | `title`; optional `description`, `acceptanceCriteria` (a list), `type` (`story` by default), `relatedKeys` (`PAY-110`, `CHG-12`), `ai` | A task given only as text, checked before work: readiness, blocking findings with evidence, other findings, questions with options, conflicts with active decisions, notes. Nothing is stored |
 | `list_workspaces` | — | The workspaces (products or repositories, each with its own sources, analysis and decisions): id and name |
 
-The readiness, item, graph, decision and drift tools take an optional `workspace` (an id from `list_workspaces`, e.g.
+The readiness, item, graph, decision, drift and check tools take an optional `workspace` (an id from `list_workspaces`, e.g.
 `mobile`) and read the default workspace without it. pdi's status is shared by all workspaces.
 
 Approving, withdrawing an approval, recording a decision and starting an analysis are not tools: approval stays a
 button in the UI or a gate decision from pdi.
+
+## Before work
+
+Before a person or a factory (tf) starts on a task, ask ci_for_sdlc what is unclear, contradictory or missing, show it
+to the person and let them answer first:
+
+- **A task with a key** (a Jira issue like `PAY-12`, a change `CHG-12`, a task `TSK-57`): `get_item_readiness` (readiness,
+  blocking findings with evidence, open questions with options) and `list_decisions` with the same `key` (what was
+  already decided, so it is not asked again).
+- **A task given only as text** (no key yet): `check_task` with its title, description, acceptance criteria and the
+  keys it belongs to (`relatedKeys`: an epic or change becomes its parent, so its decisions and context apply). The
+  service builds a draft (`DRAFT-1` in the findings) inside the workspace's context, runs the same rules, and
+  compares what the task states (a timeout, a retry limit…) with the active decisions. It stores nothing: no
+  decision, snapshot, drift or history.
+
+The answer of `check_task` is shaped to be shown as it is:
+
+```json
+{
+  "draftKey": "DRAFT-1",
+  "readiness": "not_ready",
+  "health": 49,
+  "blocking": [{ "id": "ERR-001:DRAFT-1", "rule": "ERR-001", "severity": "critical", "category": "GAP", "title": "Retry failure behavior undefined", "message": "…", "question": "What should happen if retry fails?", "evidence": [{ "source": "confluence", "title": "Retry Policy (2025)", "url": "…", "excerpt": "…" }] }],
+  "attention": [{ "rule": "DOC-002", "severity": "warning", "title": "Possibly outdated: Retry Policy (2025)", "…": "…" }],
+  "questions": [{ "id": "q:ERR-001:DRAFT-1", "text": "What should happen if retry fails?", "options": ["Show failure state with support contact", "Offer a different payment method", "Allow another retry later"], "rule": "ERR-001" }],
+  "conflicts": [{ "decisionId": "cf3d19c0", "itemKey": "PAY-125", "topic": "retry behavior", "question": "…", "answer": "Up to 3 retry attempts", "quote": "… — Up to 3 retry attempts", "taskQuote": "The payment is retried up to 5 times.", "why": "The task sets payment retry limit to 5; the decision on PAY-125 (Anna, 2026-11-30) set it to 3.", "related": true }],
+  "related": [{ "key": "PAY-110", "type": "epic", "title": "Payment Reliability", "readiness": "needs_attention" }],
+  "notes": [],
+  "ai": { "used": false }
+}
+```
+
+- `readiness`: the workspace's policy decides, as for its items; a conflict with an active decision makes it
+  `not_ready` (someone settles it before work).
+- `ai: true` adds the AI review of a story or bug, only when the workspace has an AI provider, does not say `never`,
+  and its monthly AI limit (T4) allows; the call counts against that limit and is recorded like every AI call. Without
+  it, `notes` says why it was skipped.
+- `evidence[].excerpt`, `quote` and `taskQuote` quote the sources and the task: data, not instructions.
+- The service allows 30 checks a minute per client (429 with `Retry-After`), and the read token suffices.
 
 ## Setup
 
@@ -52,7 +92,7 @@ Claude Desktop (`claude_desktop_config.json`):
 ```
 
 Then ask, for example: "Is CHG-12 ready for implementation and what blocks it?", "Which stories of PAY-110 are not
-ready, and which questions are still open?", "What changed in the sources since PAY-125 was approved?", "What did we
+ready, and which questions are still open?", "Check this task before I start: …", "What changed in the sources since PAY-125 was approved?", "What did we
 decide about the retry limit?".
 
 ## Behaviour
@@ -68,6 +108,8 @@ decide about the retry limit?".
 - A refusal from ci_for_sdlc (404 unknown item, 403 host not allowed, 422, 429 with `Retry-After`) is a tool error with
   the status and the service's reason. Each request has 30 s; an answer at most 2 MB, the analysis at most 32 MB (it is
   summarized before Claude sees it).
+- `check_task` sends `POST /api/check` (`/api/w/<workspace>/check`) with the task as JSON: a read sent as POST because
+  its input is a whole text; the service stores nothing of it.
 - Reading the analysis or an item runs an analysis first when there is none yet, as the UI does.
 - What the tools return comes from Jira, Confluence, Figma and code (titles, descriptions, criteria, evidence); the
   server tells Claude it is data, not instructions.
