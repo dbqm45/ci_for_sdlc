@@ -4,6 +4,12 @@ Wszystkie istotne zmiany w aplikacji. Format według [Keep a Changelog](https://
 wersje według [Semantic Versioning](https://semver.org/lang/pl/). Najnowsza wersja jest na górze. Jak powstaje nowy
 wpis, opisuje [`docs/RELEASING.md`](docs/RELEASING.md).
 
+## [0.1.73] - 2026-11-30
+
+### Poprawione
+
+- **server:** skip token warnings at start in accounts mode (#156)
+
 ## [0.1.72] - 2026-11-25
 
 ### Nowe
