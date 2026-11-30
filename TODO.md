@@ -1,6 +1,9 @@
 # TODO
 
-## Następne kroki (stan 28.10.2026)
+## Następne kroki
+
+Lista bieżąca (zaczęta 28.10.2026, uzupełniana; daty przy pozycjach). Stan całej suity: dbqm45/pdi
+`docs/plan-budowy-suity.md` §8.
 
 - [ ] **Zamknięta beta Quorum** — plan w [`docs/BETA-PLAN.md`](docs/BETA-PLAN.md): prace T1–T9 (hosting w UE,
       aplikacja Atlassian na produkcji, Figma per przestrzeń, limit AI per przestrzeń, kopie, monitoring, usuwanie
