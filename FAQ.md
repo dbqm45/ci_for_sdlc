@@ -507,7 +507,9 @@ Pełna lista jest w [`README.md`](README.md#konfiguracja).
   - UI zapyta o token raz i trzyma go tylko do zamknięcia karty (`sessionStorage`).
 - Odczyty (`GET`) są otwarte, dopóki nie ustawisz `CI_READ_TOKEN`. Z nim każdy odczyt `/api/*` wymaga tokenu odczytu
   albo administratora (UI zapyta raz na sesję); bez tokenu zostają tylko `/api/health`, webhooki i powrót logowania
-  Atlassian. Token odczytu nie pozwala niczego zmienić.
+  Atlassian. Token odczytu nie pozwala niczego zmienić. Wyjątek od „POST = zmiana”: `POST /api/check` (prekontrola
+  zlecenia podanego tekstem, narzędzie MCP `check_task`) jest odczytem — niczego nie zapisuje, więc wystarcza token
+  odczytu albo rola Viewer.
 - Webhooki mają własny sekret.
 
 **Chcę udostępnić aplikację w sieci firmowej. Co ustawić?**

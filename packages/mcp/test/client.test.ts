@@ -201,3 +201,41 @@ describe('workspaces', () => {
     expect(api!.requests).toEqual([]);
   });
 });
+
+// Before work on a task given only as text (TODO "prekontrola zlecenia"): POST /api/check, a read.
+describe('check_task', () => {
+  const CHECKED = {
+    draftKey: 'DRAFT-1',
+    readiness: 'not_ready',
+    health: 49,
+    blocking: [{ id: 'REQ-001:DRAFT-1', rule: 'REQ-001', severity: 'critical', category: 'GAP', title: 'No acceptance criteria', message: 'The story has no acceptance criteria.', question: 'What are the acceptance criteria?', evidence: [{ source: 'jira', title: 'DRAFT-1 — Retry' }] }],
+    attention: [],
+    questions: [{ id: 'q:REQ-001:DRAFT-1', text: 'What are the acceptance criteria?', options: ['Product will add acceptance criteria in Jira'], rule: 'REQ-001' }],
+    conflicts: [{ decisionId: 'd1', itemKey: 'PAY-125', topic: 'retry', question: 'How many retries?', answer: 'Up to 3', quote: 'How many retries — Up to 3', taskQuote: 'Retry up to 5 times.', why: 'The task sets payment retry limit to 5; the decision on PAY-125 set it to 3.', related: true }],
+    related: [],
+    notes: [],
+    ai: { used: false },
+  };
+
+  it('CL-CHK-01: POSTs the task as JSON with the read token and answers the check as it is', async () => {
+    const args = { title: 'Retry', description: 'Retry up to 5 times.', acceptanceCriteria: ['Given a failure, when…, then…'], type: 'story', relatedKeys: ['PAY-110'], ai: true };
+    const r = await tool({ '/api/check': { body: CHECKED } }, 'check_task', args, { CI_SDLC_TOKEN: 'r3ad-token' });
+    expect(r.isError).toBeUndefined();
+    expect(api!.sent).toEqual([{ method: 'POST', path: '/api/check', body: JSON.stringify(args) }]);
+    expect(api!.requests[0]!.headers).toMatchObject({ authorization: 'Bearer r3ad-token', 'content-type': 'application/json', accept: 'application/json' });
+    expect(r.structuredContent).toEqual(CHECKED);
+  });
+
+  it('CL-CHK-02: a workspace goes in the path, not the body', async () => {
+    await tool({ '/api/w/mobile/check': { body: CHECKED } }, 'check_task', { title: 'Retry', workspace: 'mobile' });
+    expect(api!.sent).toEqual([{ method: 'POST', path: '/api/w/mobile/check', body: '{"title":"Retry"}' }]);
+  });
+
+  it('CL-CHK-03: a refusal is a tool error; an answer of another shape too', async () => {
+    const refused = await tool({ '/api/check': { status: 422, body: { status: 422, detail: 'Invalid body: /title must NOT have fewer than 1 characters' } } }, 'check_task', { title: 'T' });
+    expect(refused).toMatchObject({ isError: true, content: [{ text: 'ci_for_sdlc answered 422: Invalid body: /title must NOT have fewer than 1 characters' }] });
+    await api!.close();
+    const odd = await tool({ '/api/check': { body: { ok: true } } }, 'check_task', { title: 'T' });
+    expect(odd).toMatchObject({ isError: true, content: [{ text: 'ci_for_sdlc answered with an unexpected shape' }] });
+  });
+});

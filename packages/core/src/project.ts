@@ -3,7 +3,7 @@ import { aiCallCost, priceOf, type AiPrices, type AiUsage } from './ai/usage.js'
 import { analyzeItem, applyDecisions, blendEpicScores, crossItemPass, findingFromDraft, scoreItem } from './analysis/analyze.js';
 import { answerProposalId, decisionText, isVerbatimQuote, proposeAnswers, type AiAnswer } from './analysis/auto-close.js';
 import { formatClaimValue } from './analysis/claims.js';
-import { createEnv, evJira, questionOptions, type ItemCtx } from './analysis/context.js';
+import { createEnv, evJira, questionOptions, type AnalysisEnv, type ItemCtx } from './analysis/context.js';
 import { humanFinding } from './analysis/human.js';
 import { designCoveragePercent } from './analysis/states.js';
 import { errorMessage } from './errors.js';
@@ -84,6 +84,8 @@ export interface AnalyzeOptions {
   suppressedAnswers?: readonly string[];
   /** R1: questions people asked on work items; each becomes a finding with `origin: 'human'`. */
   humanQuestions?: readonly HumanQuestion[];
+  /** Called once with the analysis environment (claims per entity, decisions by item); `checkTask` reads it. */
+  onEnv?: (env: AnalysisEnv) => void;
 }
 
 export interface ProjectAnalysis {
@@ -99,6 +101,7 @@ export async function analyzeProject(ctx: ProjectContext, opts: AnalyzeOptions =
   const policy = opts.policy ?? DEFAULT_POLICY;
   const built = buildContextGraph(ctx, decisions);
   const env = createEnv(ctx, built, decisions, policy);
+  opts.onEnv?.(env);
 
   const items = new Map<string, ItemAnalysis>();
   const ctxs = new Map<string, ItemCtx>();

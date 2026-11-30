@@ -1,13 +1,13 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { AUTO_CLOSE_DECISION_TYPE, acceptanceStats, autoCloseDecision, DEMO_SCENARIOS, DEFAULT_MODELS, clearFigmaCache, errorMessage, impactAnalysis, recordDecision, withdrawDecision, type ActiveDecision, type HumanQuestion, type AnalysisResult, type DecisionEffect, type NewDecision, type WithdrawnDecision } from '@ci/core';
+import { AUTO_CLOSE_DECISION_TYPE, acceptanceStats, activeDecisions, checkTask, type CheckTaskOptions, type IssueType, autoCloseDecision, DEMO_SCENARIOS, DEFAULT_MODELS, clearFigmaCache, errorMessage, impactAnalysis, recordDecision, withdrawDecision, type ActiveDecision, type HumanQuestion, type AnalysisResult, type DecisionEffect, type NewDecision, type WithdrawnDecision } from '@ci/core';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ConnectError, stateCookie, type ConnectConfig } from './connections.js';
 import { proposalEvent, recordAutoClose } from './auto-close.js';
-import { effectiveAi } from './ai-budget.js';
-import type { Engine } from './engine.js';
+import { BUDGET_PREFIX, effectiveAi } from './ai-budget.js';
+import { withRepoDecisions, type Engine } from './engine.js';
 import { actorOf, httpError } from './http.js';
 import { addQuestion } from './questions.js';
-import { MUTATION, answerActionBody, answerParams, approveBody, atlassianSiteBody, decisionBody, errors, humanQuestionBody, humanQuestionParams, idParams, impactQuery, itemKeyParams, settingsBody, withdrawBody } from './schemas.js';
+import { MUTATION, READ_POST, answerActionBody, checkBody, answerParams, approveBody, atlassianSiteBody, decisionBody, errors, humanQuestionBody, humanQuestionParams, idParams, impactQuery, itemKeyParams, settingsBody, withdrawBody } from './schemas.js';
 import { deepMerge, type Settings } from './store.js';
 import type { Workspace } from './workspaces.js';
 
@@ -28,6 +28,16 @@ export const awsCredentialsConfigured = (env: Record<string, string | undefined>
     'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
     'AWS_CONTAINER_CREDENTIALS_FULL_URI',
   ].some((name) => !!env[name]);
+
+/** What `checkBody` accepts. */
+interface CheckBody {
+  title: string;
+  description?: string;
+  acceptanceCriteria?: string[] | string;
+  type?: IssueType;
+  relatedKeys?: string[];
+  ai?: boolean;
+}
 
 /** Only leaf work items are approved; feature and epic readiness is derived from their stories. */
 const APPROVABLE = new Set(['story', 'bug']);
@@ -72,6 +82,8 @@ export interface WorkspaceRouteDeps {
   /** The workspace a request addresses (`default` under /api, `:ws` under /api/w/:ws). */
   of: (req: FastifyRequest) => Workspace;
   connect: ConnectConfig;
+  /** Whether a client may run one more task pre-check now (POST /check); shared by every workspace. */
+  checkAllowed: (client: string, now: number) => boolean;
 }
 
 /**
@@ -79,7 +91,7 @@ export interface WorkspaceRouteDeps {
  * connections, drift, audit, demo, source webhooks and live updates. Registered under `/api` for `default` and under
  * `/api/w/:ws` for every workspace.
  */
-export async function workspaceRoutes(app: FastifyInstance, { of, connect }: WorkspaceRouteDeps) {
+export async function workspaceRoutes(app: FastifyInstance, { of, connect, checkAllowed }: WorkspaceRouteDeps) {
   // ------------------------------------------------------------------ analysis
   app.get('/analysis', async (req) => {
     const { engine } = of(req);
@@ -128,6 +140,73 @@ export async function workspaceRoutes(app: FastifyInstance, { of, connect }: Wor
       edges: g.relations.filter((r) => ids.has(r.from) && ids.has(r.to)),
     };
   });
+
+  // ------------------------------------------------------------------ pre-check of a task (TODO: prekontrola zlecenia)
+  /**
+   * A task given as text, checked before work: the workspace's rules on a draft in its context, and what it states
+   * against the active decisions. A read sent as POST: nothing is stored (no decision, snapshot, drift or history);
+   * only an AI call is recorded, as every AI call is, and counted against the workspace's AI limit.
+   */
+  app.post<{ Body: CheckBody }>(
+    '/check',
+    {
+      schema: {
+        summary: 'Check a task given as text before work (stateless; nothing is stored)',
+        description:
+          'Runs the rules on a draft work item built from the text and the workspace context, and compares what it states with the active decisions. ' +
+          'Answers readiness, blocking findings with evidence, questions with options, conflicts with decisions and notes. A read: the read token suffices.',
+        body: checkBody,
+        response: errors(422, 429),
+        ...READ_POST,
+      },
+    },
+    async (req) => {
+      const { store, engine } = of(req);
+      if (!checkAllowed(req.account?.userId ?? req.ip, Date.now())) throw httpError(429, 'Too many task checks from this client; try again in a minute.', { 'retry-after': '60' });
+      const b = req.body;
+      // The workspace's context as the read routes see it: analysed once if there is no analysis yet.
+      if (!engine.state.context) await ensure(engine);
+      const context = engine.state.context!;
+      const settings = await store.settings();
+      const decisions = withRepoDecisions(activeDecisions(await store.decisions()), context).filter((d) => d.status === 'active');
+      const criteria = typeof b.acceptanceCriteria === 'string' ? b.acceptanceCriteria.split(/\r?\n/).map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '')) : b.acceptanceCriteria;
+      const notes: string[] = [];
+      const audits: Promise<void>[] = [];
+      let ai: CheckTaskOptions['ai'];
+      if (b.ai) {
+        const { analyzer, prices } = engine.aiAnalyzer(settings);
+        const budget = engine.aiPlatform?.budget?.status(engine.aiPlatform.workspace);
+        if (settings.ai.runOn === 'never') notes.push('AI review skipped: this workspace sends nothing to a model (Settings → AI provider → Run semantic review: never).');
+        else if (!analyzer) notes.push('AI review skipped: no AI provider is configured for this workspace.');
+        else if (budget?.exhausted) notes.push(`AI review skipped: ${BUDGET_PREFIX}.`);
+        else
+          ai = {
+            analyzer,
+            maxCharsPerSource: settings.security.maxCharsPerSource,
+            redactPersonalData: settings.security.redactPersonalData,
+            prices,
+            onAudit: (rec) => {
+              // Every call that reached a model is recorded when the workspace asks for it; nothing else of the check is.
+              if (!settings.security.auditAiDecisions || rec.cached || rec.error?.startsWith(BUDGET_PREFIX)) return;
+              audits.push(
+                store.audit({
+                  at: rec.at,
+                  kind: 'ai_call',
+                  actor: `${rec.provider}/${rec.model}`,
+                  via: req.principal ?? undefined,
+                  summary: rec.error ? `AI pre-check of a task failed: ${rec.error}` : `AI pre-check of a task (not stored): ${rec.findings} findings, ${rec.challenges} questions`,
+                  details: { inputHash: rec.inputHash, latencyMs: rec.latencyMs, usage: rec.usage, costUsd: rec.costUsd },
+                }),
+              );
+            },
+          };
+      }
+      const { check, aiErrors, aiReviewed } = await checkTask(context, { ...b, acceptanceCriteria: criteria }, { decisions, policy: settings.policy, ai });
+      await Promise.all(audits);
+      const aiNotes = aiErrors.map((e) => (e.includes(BUDGET_PREFIX) ? e.slice(e.indexOf(BUDGET_PREFIX)) : `AI review failed: ${e}`));
+      return { ...check, notes: [...check.notes, ...notes, ...aiNotes], ai: ai && aiReviewed && !aiNotes.length ? { used: true, provider: ai.analyzer.provider, model: ai.analyzer.model } : { used: false } };
+    },
+  );
 
   app.post<{ Params: { key: string } }>('/items/:key/ai-review', { schema: { params: itemKeyParams, response: errors(400, 422), ...MUTATION } }, async (req) => {
     const { store, engine } = of(req);
