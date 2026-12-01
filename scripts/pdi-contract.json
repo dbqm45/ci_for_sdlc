@@ -87,6 +87,13 @@
         "examples/event-gate.decided.json": "packages/core/test/fixtures/pdi-contract/0.27.0/event-gate.decided.json",
         "examples/event-decision.recorded.json": "packages/core/test/fixtures/pdi-contract/0.27.0/event-decision.recorded.json"
       }
+    },
+    {
+      "version": "0.29.0",
+      "files": {
+        "connections-summary.schema.json": "packages/server/test/fixtures/di-contract/0.29.0/connections-summary.schema.json",
+        "examples/connections-summary.json": "packages/server/test/fixtures/di-contract/0.29.0/connections-summary.json"
+      }
     }
   ]
 }
