@@ -197,6 +197,8 @@ describe('measuring a beta team', () => {
 
   it('U-07: decisions, item views, approvals and surveys are measured with the person as a pseudonym; no names, e-mails or content', async () => {
     const result = await analyze();
+    // The first-seen times behind age_hours are written after the analysis, in watched work: wait for it, not a fixed time.
+    await app.usage.idle();
     const item = result.items.find((i: { findings: { question?: unknown; status: string }[] }) => i.findings.some((f) => f.question && f.status === 'open'));
     const f = item.findings.find((x: { question?: unknown; status: string }) => x.question && x.status === 'open');
     expect((await app.app.inject({ method: 'GET', url: `/api/w/beta-payments/items/${item.key}`, headers: browser(bea) })).statusCode).toBe(200);

@@ -21,6 +21,7 @@ import type { Engine } from './engine.js';
 import { PdiLink, pdiSignatureProblem, type PdiOptions } from './pdi.js';
 import { SuiteDecisions, type SuiteDecisionsOptions } from './suite-decisions.js';
 import { addQuestion, parseChannelQuestion, type ChannelsOptions } from './questions.js';
+import { ORGANIZATION_PATTERN, SUITE_CONNECTIONS_PATH, SUITE_CONNECTIONS_PER_MINUTE, contractTime, placesOf, readWorkspaceSources, suiteAppId, suiteConnectionsSecret, suiteSignatureProblem, summarizeConnections, toolsUsed, type ConnectionsSummary } from './suite-connections.js';
 import { actorOf, guardConfigFromEnv, httpError, notFound, registerGuards, registerProblemHandler, type GuardConfig } from './http.js';
 import { ensure, who, withoutSecret, workspaceRoutes } from './routes-workspace.js';
 import { MUTATION, WORKSPACE_ID_PATTERN, approvalRequestBody, changeParams, errors, suiteDecisionsQuery, oauthCallbackQuery, problem, workspaceBody, workspaceDeleteBody, workspaceParams, workspaceRenameBody } from './schemas.js';
@@ -52,6 +53,8 @@ export interface AppOptions {
   suiteDecisions?: SuiteDecisionsOptions;
   /** DI Channels link (step 16); defaults to CI_CHANNELS_SIGNING_SECRET. */
   channels?: ChannelsOptions;
+  /** The connections summary for the suite console (di-contract 0.29.0); defaults to CI_SUITE_CONNECTIONS_SECRET. */
+  suiteConnections?: { secret?: string };
   /** Postgres instead of files (F5); defaults to CI_DATABASE_URL. Empty = files in `dataDir`. */
   databaseUrl?: string;
   /** Defaults to CI_AUTH_MODE: `token` (machines and loopback) or `accounts` (people log in with Atlassian). */
@@ -213,6 +216,8 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   if (accounts.enabled) await accounts.init();
   const suiteCfg = opts.suite ?? suiteLoginConfig();
   if (suiteCfg) checkIssuer(suiteCfg.issuer);
+  // The connections summary for the suite console (below); a secret that is too short stops the start.
+  const suiteConnectionsKey = suiteConnectionsSecret(opts.suiteConnections ? { CI_SUITE_CONNECTIONS_SECRET: opts.suiteConnections.secret } : process.env);
   const suiteLogin = accounts.enabled && suiteCfg ? new SuiteLogin(suiteCfg, connect.publicUrl) : undefined;
 
   // The closed beta's applications and enrollments, beside the accounts (docs/BETA-ENROLLMENT-PLAN.md).
@@ -1407,6 +1412,34 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       return { question, duplicate, ...(base && { url: `${base}/#${workspacePath(w.id === DEFAULT_WORKSPACE ? undefined : w.id)}/item/${encodeURIComponent(q.item)}` }) };
     });
   });
+
+  // The connections summary for the suite console (di-contract 0.29.0, README.md, Konfiguracja). A machine route: the
+  // guard lets it through to its own signature check (http.ts, MACHINE_READS). DS2: DI Definition's connections are its
+  // own; without the secret the route does not exist, and the answer is read from what is stored, never fetched.
+  const suiteConnectionsAllowed = applicationLimiter(SUITE_CONNECTIONS_PER_MINUTE, 60_000);
+  // No querystring schema: a bad organization is a 400 after the signature check, not a 422 before it.
+  app.get<{ Querystring: { organization?: unknown } }>(
+    SUITE_CONNECTIONS_PATH,
+    { schema: { hide: true } },
+    async (req, reply): Promise<ConnectionsSummary | void> => {
+      if (!suiteConnectionsKey) return notFound(req, reply);
+      if (!suiteConnectionsAllowed(req.ip, Date.now())) throw httpError(429, 'Too many requests from this client; try again in a minute.', { 'retry-after': '60' });
+      const header = (name: string) => (typeof req.headers[name] === 'string' ? (req.headers[name] as string) : undefined);
+      const problem = suiteSignatureProblem(suiteConnectionsKey, header('x-di-timestamp'), req.url, header('x-di-signature'), new Date());
+      if (problem) throw httpError(401, problem);
+      const organization = typeof req.query.organization === 'string' ? req.query.organization : '';
+      if (!ORGANIZATION_PATTERN.test(organization)) throw httpError(400, 'organization must be a suite organization alias (a-z, 0-9 and -, at most 63 characters).');
+      reply.header('cache-control', 'no-store');
+      const summary: ConnectionsSummary = { app: suiteAppId(suiteCfg?.clientId), organization, generated_at: contractTime(new Date().toISOString())!, connections: [] };
+      // The installation is linked to one suite organization (CI_SUITE_ORGANIZATION); it holds the first organization's
+      // workspaces (all of them in token mode). Any other alias gets no connections, not an error.
+      if (!suiteCfg || organization !== suiteCfg.organization) return summary;
+      const serverFiles = authMode !== 'accounts';
+      const sources = await Promise.all(pdiWorkspaces().map((w) => readWorkspaceSources(w, connect.mode)));
+      summary.connections = summarizeConnections(sources.map((s) => placesOf(s)), toolsUsed(serverFiles));
+      return summary;
+    },
+  );
 
   // ------------------------------------------------------------------ web UI
   if (opts.webDir && existsSync(opts.webDir)) {
