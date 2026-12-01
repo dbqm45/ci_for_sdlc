@@ -1,13 +1,14 @@
 import type { AiEffort, AiProviderKind, ClaimPackId, Settings as SettingsData } from '@ci/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../App';
-import { api, ApiError, currentUser, errMsg, setCurrentUser, type AiPlatformInfo, type AtlassianStatus } from '../api';
+import { api, currentUser, errMsg, setCurrentUser, type AiPlatformInfo, type AtlassianStatus } from '../api';
 import { Card, Sdot, SourceLogo, Spinner, StatusIcon } from '../components/ui';
 import { parseFigmaFileKey } from '../components/figmaFileKey';
 import { SparkleIcon, SyncIcon } from '../components/icons';
 import { WorkspaceAdmin } from '../components/WorkspaceAdmin';
 import { Members } from '../components/Members';
 import { atLeast, disabledReason } from '../lib/account';
+import { isSettingsConflict } from '../lib/settingsSave';
 
 const EFFORTS: readonly AiEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -84,7 +85,7 @@ export function Settings() {
       await api.analyze();
       await refresh();
     } catch (e) {
-      if (e instanceof ApiError && (e.status === 412 || e.status === 428)) {
+      if (isSettingsConflict(e)) {
         await load();
         toast('Settings were changed elsewhere and have been reloaded. Apply your change again.');
       } else toast(errMsg(e));

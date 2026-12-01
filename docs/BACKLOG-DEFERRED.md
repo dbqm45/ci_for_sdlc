@@ -58,7 +58,7 @@ Lista propozycji, które świadomie odłożono, żeby o nich nie zapomnieć. Ka�
 - **Schematy odpowiedzi `200` w OpenAPI** dla wszystkich tras (dziś głównie wejścia i błędy).
 - **`400` zamiast `422` dla błędów walidacji** (albo odwrotnie, ale jednolicie). To zmiana łamiąca kontrakt, więc razem z `/api/v1`.
 - **`exactOptionalPropertyTypes`** w `tsconfig`. Wymaga przejrzenia wszystkich pól opcjonalnych (`undefined` a brak pola).
-- **Runner testów dla `packages/web`** — *zrobione: Vitest (`packages/web/test/`); zostaje test przepływu `412`.* Wcześniej web miał tylko typecheck i build; m.in. przepływ `412` przy zapisie ustawień nie ma testu automatycznego.
+- **Runner testów dla `packages/web`** — *zrobione: Vitest (`packages/web/test/`), także przepływ `412` przy zapisie ustawień (`settingsSave.test.ts`).* Wcześniej web miał tylko typecheck i build; m.in. przepływ `412` przy zapisie ustawień nie ma testu automatycznego.
 
 ## Repozytorium i CI
 
