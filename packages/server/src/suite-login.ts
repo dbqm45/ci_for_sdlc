@@ -25,8 +25,8 @@ export interface SuitePerson {
   name: string;
   organizations: string[];
   /**
-   * Roles of this application: `organization[<configured alias>].resource_access[<client>].roles` when the realm gives
-   * roles per organization, else (the realm before that switch) the top-level `resource_access[<client>].roles`.
+   * Roles of this application: only `organization[<configured alias>].resource_access[<client>].roles`. The top-level
+   * `resource_access` never gives roles.
    */
   roles: string[];
 }
@@ -93,17 +93,16 @@ const clientRoles = (resourceAccess: unknown, clientId: string): string[] => {
 };
 
 /**
- * The organizations and this application's roles from the token's claims. The `organization` claim is a list of aliases
- * (the realm today) or an object by alias whose entries may carry `resource_access` (roles per organization). Roles come
- * only from the configured organization's entry; another organization's roles never count. When that entry has none,
- * the top-level `resource_access` decides (the realm before the switch).
+ * The organizations and this application's roles from the token's claims. The `organization` claim is an object by
+ * alias whose entries carry `resource_access` (roles per organization, Keycloak 26.7 organization groups) or a list of
+ * aliases, which counts for membership but gives no roles. Roles come only from the configured organization's entry;
+ * another organization's roles and the top-level `resource_access` never count.
  */
 export function suiteClaims(c: Record<string, unknown>, cfg: Pick<SuiteLoginConfig, 'clientId' | 'organization'>): { organizations: string[]; roles: string[] } {
   const byAlias = record(c.organization);
   const organizations = byAlias ? Object.keys(byAlias) : strings(c.organization);
   const own = byAlias && Object.hasOwn(byAlias, cfg.organization) ? record(byAlias[cfg.organization]) : undefined;
-  const perOrganization = clientRoles(own?.resource_access, cfg.clientId);
-  return { organizations, roles: perOrganization.length ? perOrganization : clientRoles(c.resource_access, cfg.clientId) };
+  return { organizations, roles: clientRoles(own?.resource_access, cfg.clientId) };
 }
 
 export class SuiteLogin {
