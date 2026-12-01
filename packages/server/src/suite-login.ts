@@ -24,7 +24,10 @@ export interface SuitePerson {
   sub: string;
   name: string;
   organizations: string[];
-  /** Roles of this application (`resource_access[<client>].roles`). */
+  /**
+   * Roles of this application: `organization[<configured alias>].resource_access[<client>].roles` when the realm gives
+   * roles per organization, else (the realm before that switch) the top-level `resource_access[<client>].roles`.
+   */
   roles: string[];
 }
 
@@ -82,6 +85,26 @@ const decode = (segment: string): Record<string, unknown> => {
   return v as Record<string, unknown>;
 };
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : typeof v === 'string' ? [v] : []);
+const record = (v: unknown): Record<string, unknown> | undefined =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+const clientRoles = (resourceAccess: unknown, clientId: string): string[] => {
+  const r = record(resourceAccess);
+  return r && Object.hasOwn(r, clientId) ? strings(record(r[clientId])?.roles) : [];
+};
+
+/**
+ * The organizations and this application's roles from the token's claims. The `organization` claim is a list of aliases
+ * (the realm today) or an object by alias whose entries may carry `resource_access` (roles per organization). Roles come
+ * only from the configured organization's entry; another organization's roles never count. When that entry has none,
+ * the top-level `resource_access` decides (the realm before the switch).
+ */
+export function suiteClaims(c: Record<string, unknown>, cfg: Pick<SuiteLoginConfig, 'clientId' | 'organization'>): { organizations: string[]; roles: string[] } {
+  const byAlias = record(c.organization);
+  const organizations = byAlias ? Object.keys(byAlias) : strings(c.organization);
+  const own = byAlias && Object.hasOwn(byAlias, cfg.organization) ? record(byAlias[cfg.organization]) : undefined;
+  const perOrganization = clientRoles(own?.resource_access, cfg.clientId);
+  return { organizations, roles: perOrganization.length ? perOrganization : clientRoles(c.resource_access, cfg.clientId) };
+}
 
 export class SuiteLogin {
   private discovery?: { value: Discovery; at: number };
@@ -123,7 +146,9 @@ export class SuiteLogin {
     url.search = new URLSearchParams({
       client_id: this.cfg.clientId,
       response_type: 'code',
-      scope: 'openid profile',
+      // `organization:*` gives the organization claim also to a person in several organizations, both before (a list of
+      // aliases) and after the realm gives roles per organization (an object by alias). Never with `organization:<alias>`.
+      scope: 'openid profile organization:*',
       redirect_uri: this.redirectUri,
       state,
       nonce: p.nonce,
@@ -179,8 +204,7 @@ export class SuiteLogin {
     if (typeof c.exp !== 'number' || c.exp + SKEW_S < now) throw new Error('expired');
     if (typeof c.nonce !== 'string' || !same(c.nonce, nonce)) throw new Error('wrong nonce');
     if (typeof c.sub !== 'string' || !c.sub) throw new Error('no subject');
-    const access = (c.resource_access as Record<string, { roles?: unknown }> | undefined)?.[this.cfg.clientId];
     const name = [c.name, c.preferred_username].find((v): v is string => typeof v === 'string' && !!v.trim()) ?? c.sub;
-    return { sub: c.sub, name: name.trim().slice(0, 200), organizations: strings(c.organization), roles: strings(access?.roles) };
+    return { sub: c.sub, name: name.trim().slice(0, 200), ...suiteClaims(c, this.cfg) };
   }
 }
