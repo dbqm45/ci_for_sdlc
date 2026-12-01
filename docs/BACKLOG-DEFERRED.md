@@ -5,7 +5,7 @@ Lista propozycji, które świadomie odłożono, żeby o nich nie zapomnieć. Ka�
 ## Model domeny
 
 - **P6b. Uzasadnienie wymuszenia powiązane z ustaleniami.** Teraz wymuszone zatwierdzenie wymaga tylko tekstu. Później: wskazanie, których blokujących ustaleń dotyczy uzasadnienie.
-- **P8b. Role i uprawnienia (SaaS).** Teraz każdy z tokenem administratora może potwierdzać, zatwierdzać i wymuszać. Później: role, np. tylko lider może wymusić zatwierdzenie albo potwierdzić ustalenie AI.
+- **P8b. Role i uprawnienia (SaaS).** *Zrobione w trybie kont: role Owner/Admin/Member/Viewer na trasach (`packages/server/src/roles.ts`); poniżej opis sprzed zmiany.* Teraz każdy z tokenem administratora może potwierdzać, zatwierdzać i wymuszać. Później: role, np. tylko lider może wymusić zatwierdzenie albo potwierdzić ustalenie AI.
 - **P7b. Osobne zatwierdzanie feature i epic.** Odrzucone na teraz (gotowość jest wyliczana ze story). Do ponownej oceny, jeśli zespoły będą chciały zatwierdzać całe funkcjonalności.
 - **P1b. Mapowanie hierarchii poza typem zgłoszenia.** Np. po etykiecie, komponencie albo polu niestandardowym Jira.
 
@@ -49,7 +49,7 @@ Lista propozycji, które świadomie odłożono, żeby o nich nie zapomnieć. Ka�
 - **Pełne schematy odpowiedzi** dla wszystkich tras i typy klienta generowane z OpenAPI (dziś schematy mają głównie wejścia i błędy).
 - **Lint kontraktu w CI** (np. Spectral) i test, że `/api/openapi.json` nie zmienia się bez świadomej decyzji.
 - **`201 Created` + `Location`** dla nowej decyzji (API-02); dziś `200` z treścią.
-- **Prawdziwa tożsamość użytkownika** (SSO/OIDC, konto zamiast nazwy z nagłówka `X-CI-Actor`). Dziś audyt zapisuje nazwę wyświetlaną i sposób autoryzacji (`via`).
+- **Prawdziwa tożsamość użytkownika** — *zrobione: tryb kont (Atlassian) i logowanie przez suitę (OIDC); `X-CI-Actor` zostaje tylko bez kont.* (SSO/OIDC, konto zamiast nazwy z nagłówka `X-CI-Actor`). Dziś audyt zapisuje nazwę wyświetlaną i sposób autoryzacji (`via`).
 - **Rotacja tokenu administratora** bez restartu i kilka tokenów (np. osobny dla CI) — dziś jeden `CI_ADMIN_TOKEN` ze zmiennej środowiskowej.
 
 ## Po przeglądzie TypeScript (2026-10-06)
@@ -58,7 +58,7 @@ Lista propozycji, które świadomie odłożono, żeby o nich nie zapomnieć. Ka�
 - **Schematy odpowiedzi `200` w OpenAPI** dla wszystkich tras (dziś głównie wejścia i błędy).
 - **`400` zamiast `422` dla błędów walidacji** (albo odwrotnie, ale jednolicie). To zmiana łamiąca kontrakt, więc razem z `/api/v1`.
 - **`exactOptionalPropertyTypes`** w `tsconfig`. Wymaga przejrzenia wszystkich pól opcjonalnych (`undefined` a brak pola).
-- **Runner testów dla `packages/web`** (np. Vitest z Testing Library). Dziś web ma tylko typecheck i build; m.in. przepływ `412` przy zapisie ustawień nie ma testu automatycznego.
+- **Runner testów dla `packages/web`** — *zrobione: Vitest (`packages/web/test/`); zostaje test przepływu `412`.* Wcześniej web miał tylko typecheck i build; m.in. przepływ `412` przy zapisie ustawień nie ma testu automatycznego.
 
 ## Repozytorium i CI
 

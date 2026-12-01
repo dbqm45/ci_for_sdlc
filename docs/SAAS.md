@@ -175,6 +175,8 @@ Każdy krok zachowuje działanie trybu self-hosted.
    przyjdzie z kontami (krok 3).
 3. **Konta i organizacje:** logowanie OIDC (Google/Microsoft/Atlassian), zaproszenia, role.
    *Stan 2026-10-31:* plan w [`docs/ACCOUNTS-PLAN.md`](ACCOUNTS-PLAN.md); pierwsza wersja loguje kontem Atlassian.
+   *Stan 2026-12-01:* zrobione: tryb `accounts` (konto Atlassian, role, zaproszenia) i logowanie przez suitę z rolą
+   z organizacji ([`SUITE-LOGIN-PLAN.md`](SUITE-LOGIN-PLAN.md)). Google i Microsoft bezpośrednio — przez suitę.
 4. **OAuth Atlassian i Figma** z szyfrowaniem tokenów przez KMS. Automatyczna rejestracja webhooków.
 5. **Kolejka i workery:** analizy w tle, analiza przyrostowa po webhookach.
 6. **AI platformowe:** Bedrock przez rolę IAM, limity per plan, licznik zużycia.

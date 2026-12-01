@@ -1,6 +1,7 @@
 # Konta, organizacje i role (krok 3 `docs/SAAS.md`)
 
-Stan: 2026-10-31, plan. Decyzje właściciela z 31.10: zaczynamy SaaS od kont i organizacji, a w pierwszej wersji
+Stan (2026-12-01): zrealizowany w kodzie (tryb `accounts`, `packages/server/src/accounts.ts`, `roles.ts`); od
+2026-11-25 obok jest logowanie przez suitę ([`SUITE-LOGIN-PLAN.md`](SUITE-LOGIN-PLAN.md)). Niżej plan z 2026-10-31. Decyzje właściciela z 31.10: zaczynamy SaaS od kont i organizacji, a w pierwszej wersji
 logowanie odbywa się **kontem Atlassian**. Google i Microsoft dołożymy później tym samym mechanizmem.
 
 Dziś aplikacja nie zna ludzi. Zmiany chroni jeden `CI_ADMIN_TOKEN` (albo loopback), a odczyty opcjonalnie

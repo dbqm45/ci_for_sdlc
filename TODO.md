@@ -144,8 +144,11 @@ Lista bieżąca (zaczęta 28.10.2026, uzupełniana; daty przy pozycjach). Stan c
         — tylko jeśli pierwsza reguła nie da szumu na danych demo.
       - Sprawdzenie: strażnik pokrycia reguł (demo z progiem), test na polskim i angielskim brzmieniu, brak ustalenia,
         gdy scenariusze mają 99,99 / 100,00.
-- [ ] **W tym repo:** konta i role w przestrzeniach roboczych (krok 3 `docs/SAAS.md`); OpenAPI — dalsze kroki z
-      „Poza zakresem” w `docs/OPENAPI-PLAN.md` (pozytywny sygnał spójności, pola formularza vs schemat, Swagger 2.0).
+- [ ] **W tym repo:** OpenAPI — dalsze kroki z „Poza zakresem” w `docs/OPENAPI-PLAN.md` (pozytywny sygnał spójności,
+      pola formularza vs schemat, Swagger 2.0).
+  - [x] Konta i role w przestrzeniach roboczych (krok 3 `docs/SAAS.md`): tryb `accounts` z kontem Atlassian
+        (`docs/ACCOUNTS-PLAN.md`, role Owner/Admin/Member/Viewer w `packages/server/src/roles.ts`) i logowanie przez
+        suitę z rolą z organizacji (#154, #161, #162).
   - [x] Wiele przestrzeni roboczych w jednej instalacji (#86, #88), w Postgresie z `CI_DATABASE_URL` (#89).
   - [x] Ramki Figmy z tabeli `design.md` zmiany (kontrakt pdi 0.9.0, #87).
   - [x] Telemetria wywołań AI (tokeny, koszt, czas, `GET /api/ai/usage`) i zestaw ewaluacyjny recenzenta (#91).
@@ -153,7 +156,9 @@ Lista bieżąca (zaczęta 28.10.2026, uzupełniana; daty przy pozycjach). Stan c
 
 ## Plan: przyciski „Connect” dla Figma/Jira/Confluence (OAuth zamiast/obok env-secret)
 
-> Status: plan do dyskusji, nic jeszcze nie wdrożone.
+> Status (2026-12-01): Atlassian zrobiony — **Connect Atlassian** z OAuth, jedno połączenie dla Jiry i Confluence
+> (`docs/CONNECT-ATLASSIAN.md`, `packages/server/src/connections.ts`). Figma dalej na `FIGMA_TOKEN`; dla niej plan
+> poniżej i otwarte pytania na końcu zostają aktualne. Opis „stanu obecnego” jest sprzed wdrożenia Atlassiana.
 
 ### Stan obecny (ustalony przez przegląd kodu)
 

@@ -249,9 +249,9 @@ Pasek boczny ma trzy stany zależne od szerokości okna. Progi są te same co w 
 
 ## Otwarte kwestie
 
-- [ ] **Konto użytkownika.** Aplikacja nie ma logowania; dziś jest tylko „Your name (recorded on decisions)” w Settings. Trzeba zdecydować, skąd brać imię, e-mail i rolę, dokąd prowadzi „Account settings” i co robi „Log out”. Na planszach są dane przykładowe (Anna Kowalska, Admin).
+- [x] **Konto użytkownika.** *Rozwiązane (2026-12-01): tryb kont i logowanie przez suitę (`docs/ACCOUNTS-PLAN.md`, `docs/SUITE-LOGIN-PLAN.md`).* Wcześniej: aplikacja nie miała logowania; dziś jest tylko „Your name (recorded on decisions)” w Settings. Trzeba zdecydować, skąd brać imię, e-mail i rolę, dokąd prowadzi „Account settings” i co robi „Log out”. Na planszach są dane przykładowe (Anna Kowalska, Admin).
 - [ ] **Motyw ciemny.** Plansze pokazują tylko motyw jasny. `styles.css` ma dziś paletę ciemną — trzeba ją dopasować do nowych tokenów (neutralne szarości, `-solid` dla statusów) albo tymczasowo wyłączyć.
 - [ ] **Rozmiar znaczków w treści.** W Backlogu znaczki gotowości są już w rozmiarze z nagłówka (12.5px), na pozostałych ekranach wciąż 11.5px. Ustalić jeden rozmiar dla całej aplikacji.
-- [ ] **Nazwa produktu.** Zmiana na „Quorum” dotyczy też `<title>`, favikony, README i nazwy pakietu CLI — do potwierdzenia, czy w tym samym kroku.
+- [x] **Nazwa produktu.** *Zrobione w UI (`<title>Quorum</title>`); w suicie produkt nazywa się DI Definition.* Zmiana na „Quorum” dotyczy też `<title>`, favikony, README i nazwy pakietu CLI — do potwierdzenia, czy w tym samym kroku.
 - [ ] **Godzina 9px.** Godzina w kolumnie When i notka „the human owns the decision” mają 9px — sprawdzić czytelność na ekranach o mniejszej gęstości pikseli.
 - [ ] **Układ responsywny.** Zachowanie nawigacji jest opisane w sekcji „Nawigacja na mniejszych ekranach”. Do zaprojektowania zostaje reszta treści na telefonie (tabele Backlog, Decisions, Audit, strona pozycji) — plansze pokazują tylko pierwszy ekran Project health.
