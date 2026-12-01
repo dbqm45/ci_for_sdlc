@@ -4,6 +4,12 @@ Wszystkie istotne zmiany w aplikacji. Format według [Keep a Changelog](https://
 wersje według [Semantic Versioning](https://semver.org/lang/pl/). Najnowsza wersja jest na górze. Jak powstaje nowy
 wpis, opisuje [`docs/RELEASING.md`](docs/RELEASING.md).
 
+## [0.1.75] - 2026-12-01
+
+### Nowe
+
+- **server:** report connections to the suite console (#160)
+
 ## [0.1.74] - 2026-11-30
 
 ### Nowe
