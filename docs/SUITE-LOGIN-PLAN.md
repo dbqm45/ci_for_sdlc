@@ -13,6 +13,15 @@ w suicie), `name`, `preferred_username`, `organization` (lista aliasów organiza
 `resource_access.di-definition.roles` (`viewer`, `editor`, `admin`). **Bez e-maila**: suita daje go tylko aplikacjom,
 które go potrzebują (DI3), a DI Definition do niego nie należy.
 
+**Role per organizacja** (2026-12-01, krok 2 planu `dbqm45/di-identity` `docs/plan-role-per-organizacja.md`,
+sprawdzone na Keycloak 26.7.5): logowanie prosi o zakres `openid profile organization:*` — dziś daje listę aliasów
+także osobie w dwóch organizacjach (sam `openid` nie daje jej wtedy claimu), a po przełączeniu realmu obiekt po
+aliasie: `organization: { acme: { resource_access: { "di-definition": { roles: [...] } }, groups: [...] } }`; zwykły
+`resource_access` nie ma już wtedy tych ról. Nigdy razem z `organization:<alias>` (`invalid_scope`). `suiteClaims()`
+w `suite-login.ts` czyta oba kształty: organizacje = lista albo klucze obiektu; role z
+`organization[CI_SUITE_ORGANIZATION].resource_access[<klient>].roles`, gdy niepuste, inaczej (przejście) z
+`resource_access[<klient>].roles` na wierzchu. Role innej organizacji nigdy się nie liczą.
+
 ## Decyzje tego kroku
 
 1. **Obok Atlassian, nie zamiast.** Tryb `accounts` bez zmian; gdy ustawione są `CI_SUITE_ISSUER`,
@@ -52,13 +61,18 @@ W `di-identity`: `REDIRECT_DI_DEFINITION=<CI_PUBLIC_URL>/*` przed `configure`. P
 ## Kryteria akceptacji (testy `packages/server/test/suite-login.test.ts`)
 
 - SL-01: bez konfiguracji suity trasa logowania suity odpowiada 404, a `/api/auth/me` nie oferuje przycisku.
-- SL-02: logowanie przekierowuje do wystawcy z `code_challenge` (S256), `state`, `nonce`, zakresem `openid profile`
-  i adresem powrotu; `state` w krótkim ciasteczku.
+- SL-02: logowanie przekierowuje do wystawcy z `code_challenge` (S256), `state`, `nonce`, zakresem
+  `openid profile organization:*` i adresem powrotu; `state` w krótkim ciasteczku.
 - SL-03: osoba z rolą `editor` w organizacji wchodzi jako Member; drugie logowanie to to samo konto.
 - SL-04: osoba spoza `CI_SUITE_ORGANIZATION` i osoba bez roli są odrzucone z czytelnym powodem; sesji brak.
 - SL-05: token podpisany obcym kluczem, z innym `aud`/`azp`, `nonce` albo przeterminowany — odrzucony.
 - SL-06: pierwsza osoba z `admin` na pustej instalacji zostaje Ownerem; Owner zostaje przy `admin`, spada przy `viewer`.
 - SL-07: osoba suity nie jest operatorem i nie ma e-maila w `/api/auth/me`.
+- SL-08: claim `organization` jako lista (dziś) — role z wierzchu jak dotąd; osoba w dwóch organizacjach wchodzi.
+- SL-09: claim jako obiekt — role skonfigurowanej organizacji, nie z wierzchu; osoba w dwóch organizacjach dostaje
+  rolę tylko z `CI_SUITE_ORGANIZATION`.
+- SL-10: role tylko innej organizacji nie dają dostępu; bez własnych ról decydują role z wierzchu (przejście).
+- SL-11: zniekształcone wpisy organizacji nie dają ról.
 
 Na żywo: lokalny Keycloak z realmem `suite`, organizacja i konto testowe jak przy Release Control
 (`dbqm45/pdi` `docs/plan-budowy-suity.md`, stan 2026-11-25).
