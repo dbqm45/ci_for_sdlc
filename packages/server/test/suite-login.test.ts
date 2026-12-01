@@ -5,7 +5,7 @@ import { cookieNamed, loginError, removeDir, startAccounts, tempDir, type App } 
 
 // Login through the suite's identity service (docs/SUITE-LOGIN-PLAN.md) against a fake OpenID provider: discovery,
 // JWKS and a token endpoint that checks PKCE and issues an RS256 ID token with the claims the test chooses. The claims
-// have the shape the real realm gives the di-definition client (Keycloak 26.4.7, dbqm45/di-identity 0.1.3): no email.
+// have the shape the real realm gives the di-definition client (Keycloak 26.7.5, roles per organization): no email.
 
 const ISSUER = 'http://localhost:8180/realms/suite';
 const suite: SuiteLoginConfig = { issuer: ISSUER, clientId: 'di-definition', clientSecret: 'dummy-suite-secret', organization: 'acme' };
@@ -16,12 +16,13 @@ const jwt = (key: KeyObject, claims: Record<string, unknown>, kid = 'k1') => {
   return `${input}.${sign('sha256', Buffer.from(input), key).toString('base64url')}`;
 };
 
-const person = (roles: string[], organization: string[] = ['acme'], sub = 'f1d2c3b4-0000-4000-8000-000000000001') => ({
+/** A person with `roles` in each of `organizations`: roles per organization, as the realm gives them (Keycloak 26.7.5). */
+const person = (roles: string[], organizations: string[] = ['acme'], sub = 'f1d2c3b4-0000-4000-8000-000000000001') => ({
   sub,
   name: 'Ola Test',
   preferred_username: 'ola.test',
-  organization,
-  resource_access: { account: { roles: ['view-profile'] }, 'di-definition': { roles }, 'di-release': { roles: ['admin'] } },
+  organization: Object.fromEntries(organizations.map((o) => [o, { resource_access: { 'di-definition': { roles }, 'di-release': { roles: ['admin'] } }, groups: [] }])),
+  resource_access: { account: { roles: ['view-profile'] } },
 });
 
 function fakeSuite() {
@@ -198,23 +199,26 @@ describe('login through the suite identity service', () => {
     expect((await me(running.app, session)).user).toMatchObject({ email: '', operator: false, role: 'owner' });
   });
 
-  // Roles per organization (di-identity docs/plan-role-per-organizacja.md): after the realm switch the organization
-  // claim is an object by alias, and this application's roles sit under the organization's entry (Keycloak 26.7.5).
+  // Roles per organization (di-identity docs/plan-role-per-organizacja.md, step 6): the organization claim is an object
+  // by alias, and this application's roles sit only under the organization's entry (Keycloak 26.7.5). The top-level
+  // `resource_access` never gives roles.
   const perOrg = (organization: Record<string, unknown>, topLevelRoles: string[] = [], sub = 'f1d2c3b4-0000-4000-8000-000000000001') => ({
-    ...person(topLevelRoles, [], sub),
+    ...person([], [], sub),
     organization,
-    ...(topLevelRoles.length ? {} : { resource_access: { account: { roles: ['view-profile'] } } }),
+    resource_access: { account: { roles: ['view-profile'] }, ...(topLevelRoles.length ? { 'di-definition': { roles: topLevelRoles } } : {}) },
   });
 
-  it('SL-08: the organization claim as a list (the realm today) keeps the top-level roles; a person in two organizations comes in', async () => {
+  it('SL-08: the organization claim as a list counts for membership but gives no roles, even with top-level roles', async () => {
     const fake = fakeSuite();
     running = await startAccounts(dir, { suite });
-    fake.state.claims = person(['admin'], ['globex', 'acme']);
-    const { session } = await suiteLogin(running.app, fake);
-    expect((await me(running.app, session)).user.role).toBe('owner');
+    fake.state.claims = perOrg({}, ['admin']);
+    fake.state.claims.organization = ['globex', 'acme'];
+    const refused = await suiteLogin(running.app, fake);
+    expect(refused.session).toBeUndefined();
+    expect(loginError(refused.back.headers.location)).toMatch(/no role in DI Definition/);
   });
 
-  it('SL-09: the organization claim as an object takes the roles of the configured organization, not the top level', async () => {
+  it('SL-09: the organization claim as an object takes the roles of the configured organization only', async () => {
     const fake = fakeSuite();
     running = await startAccounts(dir, { suite });
     fake.state.claims = perOrg({ acme: { resource_access: { 'di-definition': { roles: ['admin'] }, 'di-release': { roles: ['viewer'] } }, groups: ['/admins'] } });
@@ -228,7 +232,21 @@ describe('login through the suite identity service', () => {
     expect((await me(running.app, (await suiteLogin(running.app, fake)).session)).user).toMatchObject({ role: 'member' });
   });
 
-  it('SL-10: roles of another organization are never taken; without own roles the top-level ones decide (transition)', async () => {
+  it('SL-09b: admin in acme and viewer in globex, with globex configured, is Viewer only', async () => {
+    const fake = fakeSuite();
+    running = await startAccounts(dir, { suite: { ...suite, organization: 'globex' } });
+    fake.state.claims = person(['admin'], ['globex']);
+    await suiteLogin(running.app, fake); // the first Owner
+    fake.state.claims = perOrg(
+      { acme: { resource_access: { 'di-definition': { roles: ['admin'] } }, groups: [] }, globex: { resource_access: { 'di-definition': { roles: ['viewer'] } }, groups: [] } },
+      [],
+      'f1d2c3b4-0000-4000-8000-000000000005',
+    );
+    expect((await me(running.app, (await suiteLogin(running.app, fake)).session)).user.role).toBe('viewer');
+    expect(suiteClaims(fake.state.claims, { clientId: 'di-definition', organization: 'globex' }).roles).toEqual(['viewer']);
+  });
+
+  it('SL-10: roles of another organization or of the top level are never taken', async () => {
     const fake = fakeSuite();
     running = await startAccounts(dir, { suite });
     fake.state.claims = person(['admin']);
@@ -238,9 +256,14 @@ describe('login through the suite identity service', () => {
     const refused = await suiteLogin(running.app, fake);
     expect(refused.session).toBeUndefined();
     expect(loginError(refused.back.headers.location)).toMatch(/no role in DI Definition/);
-    // The same with a top-level viewer role (a realm in transition): viewer, not globex's admin.
+    // The same with a top-level viewer role (the realm before the switch): still refused, no fallback.
     fake.state.claims = perOrg({ acme: { groups: [] }, globex: { resource_access: { 'di-definition': { roles: ['admin'] } }, groups: [] } }, ['viewer'], 'f1d2c3b4-0000-4000-8000-000000000003');
-    expect((await me(running.app, (await suiteLogin(running.app, fake)).session)).user.role).toBe('viewer');
+    expect(loginError((await suiteLogin(running.app, fake)).back.headers.location)).toMatch(/no role in DI Definition/);
+    // A top-level admin only, member of acme without roles there: refused (no role).
+    fake.state.claims = perOrg({ acme: { groups: [] } }, ['admin'], 'f1d2c3b4-0000-4000-8000-000000000006');
+    const topOnly = await suiteLogin(running.app, fake);
+    expect(topOnly.session).toBeUndefined();
+    expect(loginError(topOnly.back.headers.location)).toMatch(/no role in DI Definition/);
     // Only in globex, even with roles there: not a member.
     fake.state.claims = perOrg({ globex: { resource_access: { 'di-definition': { roles: ['admin'] } }, groups: [] } }, ['admin'], 'f1d2c3b4-0000-4000-8000-000000000004');
     expect(loginError((await suiteLogin(running.app, fake)).back.headers.location)).toMatch(/not a member of the organization/);
@@ -249,7 +272,8 @@ describe('login through the suite identity service', () => {
   it('SL-11: malformed organization entries grant nothing', () => {
     const cfg = { clientId: 'di-definition', organization: 'acme' };
     expect(suiteClaims({ organization: { acme: { resource_access: { 'di-definition': { roles: 'admin' } } } } }, cfg).roles).toEqual(['admin']);
-    expect(suiteClaims({ organization: { acme: ['x'] }, resource_access: { 'di-definition': { roles: ['viewer'] } } }, cfg)).toEqual({ organizations: ['acme'], roles: ['viewer'] });
+    expect(suiteClaims({ organization: { acme: ['x'] }, resource_access: { 'di-definition': { roles: ['viewer'] } } }, cfg)).toEqual({ organizations: ['acme'], roles: [] });
+    expect(suiteClaims({ organization: ['acme'], resource_access: { 'di-definition': { roles: ['admin'] } } }, cfg)).toEqual({ organizations: ['acme'], roles: [] });
     expect(suiteClaims({ organization: { acme: { resource_access: { 'di-definition': { roles: [1, null] } } } } }, cfg)).toEqual({ organizations: ['acme'], roles: [] });
     expect(suiteClaims({ organization: { acme: { resource_access: [] } }, resource_access: 'admin' }, cfg)).toEqual({ organizations: ['acme'], roles: [] });
     expect(suiteClaims({ organization: 42 }, cfg)).toEqual({ organizations: [], roles: [] });

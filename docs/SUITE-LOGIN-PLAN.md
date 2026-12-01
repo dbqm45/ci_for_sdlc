@@ -18,9 +18,13 @@ sprawdzone na Keycloak 26.7.5): logowanie prosi o zakres `openid profile organiz
 także osobie w dwóch organizacjach (sam `openid` nie daje jej wtedy claimu), a po przełączeniu realmu obiekt po
 aliasie: `organization: { acme: { resource_access: { "di-definition": { roles: [...] } }, groups: [...] } }`; zwykły
 `resource_access` nie ma już wtedy tych ról. Nigdy razem z `organization:<alias>` (`invalid_scope`). `suiteClaims()`
-w `suite-login.ts` czyta oba kształty: organizacje = lista albo klucze obiektu; role z
-`organization[CI_SUITE_ORGANIZATION].resource_access[<klient>].roles`, gdy niepuste, inaczej (przejście) z
-`resource_access[<klient>].roles` na wierzchu. Role innej organizacji nigdy się nie liczą.
+w `suite-login.ts` czyta oba kształty: organizacje = lista albo klucze obiektu; role **tylko** z
+`organization[CI_SUITE_ORGANIZATION].resource_access[<klient>].roles`. Role innej organizacji nigdy się nie liczą.
+
+**Koniec przejścia** (2026-12-01, krok 6 tego planu): realm daje role już tylko per organizacja (grupy organizacji
+Keycloak 26.7, dawne role na wierzchu przenosi `identity roles migrate`), więc rezerwa z `resource_access[<klient>].roles`
+na wierzchu zniknęła: zwykły `resource_access` nie daje ról. Claim `organization` jako lista nadal liczy się do
+członkostwa, ale ról nie daje — taka osoba dostaje odmowę „brak roli”.
 
 ## Decyzje tego kroku
 
@@ -68,10 +72,10 @@ W `di-identity`: `REDIRECT_DI_DEFINITION=<CI_PUBLIC_URL>/*` przed `configure`. P
 - SL-05: token podpisany obcym kluczem, z innym `aud`/`azp`, `nonce` albo przeterminowany — odrzucony.
 - SL-06: pierwsza osoba z `admin` na pustej instalacji zostaje Ownerem; Owner zostaje przy `admin`, spada przy `viewer`.
 - SL-07: osoba suity nie jest operatorem i nie ma e-maila w `/api/auth/me`.
-- SL-08: claim `organization` jako lista (dziś) — role z wierzchu jak dotąd; osoba w dwóch organizacjach wchodzi.
+- SL-08: claim `organization` jako lista — członkostwo tak, role nie: odmowa „brak roli”, nawet z rolą na wierzchu.
 - SL-09: claim jako obiekt — role skonfigurowanej organizacji, nie z wierzchu; osoba w dwóch organizacjach dostaje
-  rolę tylko z `CI_SUITE_ORGANIZATION`.
-- SL-10: role tylko innej organizacji nie dają dostępu; bez własnych ról decydują role z wierzchu (przejście).
+  rolę tylko z `CI_SUITE_ORGANIZATION` (admin w acme, viewer w globex, skonfigurowany globex → tylko Viewer).
+- SL-10: role tylko innej organizacji nie dają dostępu; sama rola `admin` na wierzchu też nie (odmowa „brak roli”).
 - SL-11: zniekształcone wpisy organizacji nie dają ról.
 
 Na żywo: lokalny Keycloak z realmem `suite`, organizacja i konto testowe jak przy Release Control
