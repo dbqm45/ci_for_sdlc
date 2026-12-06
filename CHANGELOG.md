@@ -4,6 +4,12 @@ Wszystkie istotne zmiany w aplikacji. Format według [Keep a Changelog](https://
 wersje według [Semantic Versioning](https://semver.org/lang/pl/). Najnowsza wersja jest na górze. Jak powstaje nowy
 wpis, opisuje [`docs/RELEASING.md`](docs/RELEASING.md).
 
+## [0.1.78] - 2026-12-06
+
+### Poprawione
+
+- **core:** stop source text from faking prompt tags in the AI reviewer (#165)
+
 ## [0.1.77] - 2026-12-01
 
 ### Nowe
