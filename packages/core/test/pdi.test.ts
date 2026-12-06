@@ -464,22 +464,24 @@ describe('decision.recorded for every decision (D5, contract 0.17.0)', () => {
   });
 });
 
-// The suite's current contract (0.27.0, dbqm45/di-contract suite.yaml): every event ci_for_sdlc sends — each still
-// stamped with the version its fields need — passes the 0.27.0 event schema, and pdi's 0.27.0 examples are read.
-// 0.23.0 dropped `status: reverted` from decisions; ci_for_sdlc never sends a decision status, so nothing changes.
-describe('pdi contract 0.27.0: events sent and received stay valid', () => {
-  const dir = new URL('./fixtures/pdi-contract/0.27.0/', import.meta.url);
+// The suite's contract as pinned (0.27.0, then 0.32.0, dbqm45/di-contract suite.yaml): every event ci_for_sdlc sends —
+// each still stamped with the version its fields need — passes that version's event schema, and pdi's examples of it
+// are read. 0.23.0 dropped `status: reverted` from decisions; ci_for_sdlc never sends a decision status, so nothing
+// changes. 0.28.0–0.32.0 only add (tests.completed, connections-summary, problem.reported, source.kind agent).
+describe.each(['0.27.0', '0.32.0'])('pdi contract %s: events sent and received stay valid', (version) => {
+  const C = `PDI-C${version.split('.')[1]}`;
+  const dir = new URL(`./fixtures/pdi-contract/${version}/`, import.meta.url);
   const read = (name: string) => JSON.parse(readFileSync(new URL(name, dir), 'utf8'));
   const validate = new Ajv2020({ allErrors: true, strict: false }).compile(read('event.schema.json'));
   const errors = (e: unknown) => (validate(e) ? [] : validate.errors!.map((x) => `${x.instancePath} ${x.message}`));
   const AT = '2026-11-30T12:00:00.123Z';
   const change = { change: 'CHG-12', readiness: 'not_ready' as const, openQuestions: 1, items: ['PAY-1'] };
 
-  it.each(['event-readiness.changed.json', 'event-gate.requested.json', 'event-gate.decided.json', 'event-decision.recorded.json'])('PDI-C27-01: the pdi example %s passes the copied schema', (name) => {
+  it.each(['event-readiness.changed.json', 'event-gate.requested.json', 'event-gate.decided.json', 'event-decision.recorded.json'])(`${C}-01: the pdi example %s passes the copied schema`, (name) => {
     expect(errors(read(name))).toEqual([]);
   });
 
-  it('PDI-C27-02: readiness.changed, with and without targets_status', () => {
+  it(`${C}-02: readiness.changed, with and without targets_status`, () => {
     const status = targetsStatusOf('CHG-12', { coverage: { min_percent: 90 } }, { changeKey: 'CHG-12', touchedFiles: [], coverage: { percent: 82, missingReport: false, filesConsidered: 1 } }, AT);
     for (const events of [readinessEvents([change], {}, AT).events, readinessEvents([change], {}, AT, new Map([['CHG-12', status]])).events]) {
       expect(events).toHaveLength(1);
@@ -487,11 +489,11 @@ describe('pdi contract 0.27.0: events sent and received stay valid', () => {
     }
   });
 
-  it('PDI-C27-03: gate.requested for approve-for-implementation', () => {
+  it(`${C}-03: gate.requested for approve-for-implementation`, () => {
     expect(errors(gateRequestedEvent({ change, stories: [], requestedBy: 'Ann', note: 'Ship behind a flag', publicUrl: 'https://ci.example.com/' }, AT))).toEqual([]);
   });
 
-  it.each(['accepted', 'edited', 'rejected', 'reopened', 'applied'] as const)('PDI-C27-04: decision.recorded (%s) found by AI, with its origin', (outcome) => {
+  it.each(['accepted', 'edited', 'rejected', 'reopened', 'applied'] as const)(`${C}-04: decision.recorded (%s) found by AI, with its origin`, (outcome) => {
     const input: DecisionRecordedInput = {
       outcome,
       proposalId: 'ans:1a2b3c4d',
@@ -510,7 +512,7 @@ describe('pdi contract 0.27.0: events sent and received stay valid', () => {
     expect(errors(decisionRecordedEvent(input, AT))).toEqual([]);
   });
 
-  it('PDI-C27-05: decision.recorded of a person\'s answer (D5)', () => {
+  it(`${C}-05: decision.recorded of a person's answer (D5)`, () => {
     const decision: Decision = {
       id: 'a1b2c3d4',
       questionId: 'q-timeout',
@@ -528,7 +530,7 @@ describe('pdi contract 0.27.0: events sent and received stay valid', () => {
     expect(errors(humanDecisionEvent(decision, { publicUrl: 'https://ci.example.com/', change: 'CHG-12' }))).toEqual([]);
   });
 
-  it('PDI-C27-06: gate.decided from pdi 0.27.0 is read as before', () => {
+  it(`${C}-06: gate.decided from pdi ${version} is read as before`, () => {
     expect(parseGateDecided(read('event-gate.decided.json'))).toMatchObject({ change: 'CHG-12', gate: 'B1', outcome: 'approved' });
   });
 });
