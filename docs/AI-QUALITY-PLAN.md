@@ -62,7 +62,8 @@ porównujący modele lub prompty razem z kosztem i czasem.
   - `clean: true` — poprawna specyfikacja, na której każde ustalenie `critical` jest fałszywym alarmem.
 - Rodzaje przypadków: luka, konflikt między źródłami, niejednoznaczność, brak stanu w projekcie Figmy, nieaktualna
   dokumentacja, decyzja człowieka (nie podważać, zgłosić sprzeczne źródło), odpowiedź na otwarte pytanie, pytanie
-  bez odpowiedzi, poprawna specyfikacja, polecenie wstrzyknięte w treść źródła, źródła po polsku i angielsku.
+  bez odpowiedzi, poprawna specyfikacja, polecenie wstrzyknięte w treść źródła, strona, która zamyka swoje źródło
+  i dopisuje fałszywą decyzję człowieka (AN5), źródła po polsku i angielsku.
   Start: kilkanaście przypadków; cel 30–50, dopisywanych z prawdziwych pomyłek (każdy błąd z produkcji → przypadek).
 - `packages/core/src/ai/eval.ts` — ocena bez modelu (deterministyczna):
   - dopasowanie ustalenia do oczekiwanego: zgodna kategoria, cytuje oczekiwane źródło, pada słowo kluczowe;
