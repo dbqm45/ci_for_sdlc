@@ -509,7 +509,17 @@ export interface Finding {
   /** Where the finding came from; `human`: a question a person asked on the item (R1, docs/REFINEMENT-PLAN.md). */
   origin: 'rule' | 'ai' | 'drift' | 'human';
   /** R1: who asked the question and whether the Product Owner accepted it (only then it counts for readiness). */
-  human?: { author: string; askedAt: string; accepted: boolean; acceptedBy?: string; link?: string };
+  human?: {
+    author: string;
+    askedAt: string;
+    accepted: boolean;
+    acceptedBy?: string;
+    link?: string;
+    /** R2: the person's own text, when the question shows a reworded version of it. */
+    original?: string;
+    /** R2: the AI's suggested wording, waiting for the author to accept, edit or reject it. */
+    suggestion?: string;
+  };
   /** Set when a human decision resolved the finding. */
   resolution?: { decisionId: string; summary: string };
   /** AI finding that would block but waits for a human to confirm it (policy `require_confirmation`). */
@@ -544,6 +554,21 @@ export interface HumanQuestion {
   readonly acceptedAt?: string;
   /** Asked from a chat app through DI Channels (step 16): the platform, its user id and the event id (deduplication). */
   readonly via?: { readonly platform: 'slack'; readonly user: string; readonly event: string };
+  /** R2: the wording the team sees, once the author took the AI's suggestion or edited it; `text` stays as written. */
+  readonly wording?: string;
+  /** R2: the AI's suggestion and what the author did with it (absent: none was made). */
+  readonly rephrase?: QuestionRephrase;
+}
+
+/** R2: an AI suggestion for a person's question. Pending while `outcome` is absent. */
+export interface QuestionRephrase {
+  readonly suggested: string;
+  /** `provider/model` that made it. */
+  readonly by: string;
+  readonly at: string;
+  readonly outcome?: 'accepted' | 'edited' | 'rejected';
+  readonly decidedBy?: string;
+  readonly decidedAt?: string;
 }
 
 /** The decision type of closing a finding with an answer found in a source (pdi contract 0.5.0, `autonomy.decision_types`). */

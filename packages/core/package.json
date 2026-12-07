@@ -10,7 +10,8 @@
     "test:coverage": "vitest run --coverage",
     "test:mutation": "stryker run",
     "test:parity": "vitest run test/tf-parity.test.ts",
-    "eval:ai": "tsx evals/run.ts"
+    "eval:ai": "tsx evals/run.ts",
+    "eval:rephrase": "tsx evals/rephrase.ts"
   },
   "dependencies": {
     "@anthropic-ai/bedrock-sdk": "^1.1.1",

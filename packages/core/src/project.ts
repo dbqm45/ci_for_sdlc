@@ -251,6 +251,13 @@ const REDACT = [
   { re: /\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{4}\b/g, sub: '[card-number]' },
 ];
 
+/** The workspace's redaction before text goes to a model (e-mail addresses, secrets, card numbers). */
+export function redactPersonalData(text: string): string {
+  let out = text;
+  for (const { re, sub } of REDACT) out = out.replace(re, sub);
+  return out;
+}
+
 /** Runs the AI reviewer on one item; returns its answers to open questions whose quote is verbatim in the cited source. */
 async function semanticPass(a: ItemAnalysis, c: ItemCtx, decided: Map<string, Decision>, ai: AiRunOptions, now: string): Promise<AiAnswer[]> {
   const sources: SemanticInput['sources'] = [];
@@ -258,7 +265,7 @@ async function semanticPass(a: ItemAnalysis, c: ItemCtx, decided: Map<string, De
   const original = new Map<string, string>();
   const clean = (t: string) => {
     let out = t;
-    if (ai.redactPersonalData) for (const { re, sub } of REDACT) out = out.replace(re, sub);
+    if (ai.redactPersonalData) out = redactPersonalData(out);
     return out.length > ai.maxCharsPerSource ? `${out.slice(0, ai.maxCharsPerSource)}\n[… truncated by data-minimization policy]` : out;
   };
   const r = c.r;

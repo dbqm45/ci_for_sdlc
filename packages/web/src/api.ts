@@ -236,6 +236,9 @@ export const api = {
   askQuestion: (key: string, text: string, link: string | undefined, by: string) => req<{ item: ItemAnalysis }>('POST', `/api/items/${encodeURIComponent(key)}/questions`, { text, ...(link && { link }), by }),
   /** R1: the Product Owner accepts a question; from then on it counts for readiness. */
   acceptQuestion: (key: string, id: string, by: string) => req<{ item: ItemAnalysis }>('POST', `/api/items/${encodeURIComponent(key)}/questions/${encodeURIComponent(id)}/accept`, { by }),
+  /** R2: the author takes, edits or rejects the AI's suggested wording; their own text is kept as written. */
+  wording: (key: string, id: string, action: 'accept' | 'edit' | 'reject', text: string | undefined, by: string) =>
+    req<{ item: ItemAnalysis }>('POST', `/api/items/${encodeURIComponent(key)}/questions/${encodeURIComponent(id)}/wording`, { action, ...(text !== undefined && { text }), by }),
   /** Withdraws the decision (it stays in history) and re-opens its finding. Returns undefined when the user cancels. */
   reopen: async (id: string) => {
     const reason = window.prompt('Why re-open this decision? (optional, recorded in the audit log)');

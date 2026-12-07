@@ -148,6 +148,7 @@ Workspace „Checkout” odtwarza przykłady z koncepcji produktu:
 - **Semantic AI (opcjonalnie)** — recenzent specyfikacji + adversarial review; **każde finding AI musi cytować źródło**, inaczej jest odrzucane.
 - **State machine & User Journey Coverage** — wymagane stany UI (z AC i wykrytych cech feature'u) vs wymagania vs Figma; pokrycie ścieżek użytkownika.
 - **Adversarial review („Challenge this feature”)** — pytania o scenariusze, których specyfikacja nie obejmuje (lost response, double click, session expiry, HTTP 500, …). Pytania już rozwiązane przez Jira/Confluence/decyzję są oznaczane jako odpowiedziane, ze wskazaniem źródła.
+- **Pytania od ludzi (R1–R2, [`docs/REFINEMENT-PLAN.md`](docs/REFINEMENT-PLAN.md))** — każdy w zespole dodaje pytanie albo myśl przy historyjce (na stronie albo w Slacku przez DI Channels); liczy się do gotowości po przyjęciu przez PO. Gdy przestrzeń ma AI, po zapisaniu pytania model proponuje w tle jedno jasne pytanie refinementowe; autor je przyjmuje, poprawia albo zostawia swoje, a jego oryginalne słowa zostają przy pytaniu na zawsze. Tekst przechodzi przez redakcję danych i limit znaków jak każde źródło; propozycja, która dopisuje liczbę, klucz zgłoszenia, link albo adres spoza tekstu autora, nie jest pokazywana. Bez AI pytanie zostaje w brzmieniu autora. Ocena: `npm run eval:rephrase` (zestaw w `packages/core/evals/rephrase.cases.json`).
 - **Questions → Human Decisions** — każde pytanie ma opcje + „Other”; decyzja (lub „accept risk” / „not applicable”) zamyka finding, trafia do logu decyzji i sama staje się źródłem claims (np. decyzja „idempotency key” ujawni, że dokumentacja API jej przeczy).
 - **Feature Readiness** — wymiary (Requirements, Design, Documentation, Architecture, User Journeys, Error Handling, Dependencies), status 🟢/🟡/🔴; finding krytyczny zmienia status niezależnie od średniej.
 - **Epic / Story / Task / Bug** — osobne modele analizy (rollup epiku, pokrycie AC przez taski, kompletność bug reportu, root cause).
@@ -250,6 +251,8 @@ Konfiguracja: [`packages/mcp/README.md`](packages/mcp/README.md).
 | POST / DELETE | `/api/items/:key/approve` | zatwierdzenie (baseline dla driftu) / wycofanie |
 | GET / POST / DELETE | `/api/decisions[/:id]` | log decyzji / nowa decyzja / ponowne otwarcie |
 | POST | `/api/items/:key/answers/:proposalId` | odpowiedź znaleziona w źródle: przyjęcie, poprawka albo odrzucenie (A2a) |
+| POST | `/api/items/:key/questions` · `…/questions/:id/accept` | pytanie albo myśl członka zespołu przy elemencie · przyjęcie przez PO (Admin), od którego pytanie liczy się do gotowości (R1) |
+| POST | `/api/items/:key/questions/:id/wording` | proponowane przez AI brzmienie pytania: `accept`, `edit` (z `text`) albo `reject`; decyduje autor albo Admin (R2) |
 | POST | `/api/decisions/:id/reopen` | ponowne otwarcie ustalenia zamkniętego odpowiedzią ze źródła |
 | GET | `/api/decisions/acceptance` | odsetek propozycji przyjętych bez zmian (ostatnie 30, progi pdi) |
 | GET | `/api/impact?q=` | analiza wpływu |

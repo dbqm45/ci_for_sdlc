@@ -1,4 +1,5 @@
 import type { Dimension, FindingCategory, Severity } from '../model.js';
+import type { RephraseInput, RephraseOutput } from './rephrase.js';
 import type { AiUsage } from './usage.js';
 
 /** One source the AI may cite. Ids are short handles (S1, S2…) mapped to entities. */
@@ -61,6 +62,8 @@ export interface SemanticAnalyzer {
   readonly provider: string;
   readonly model: string;
   analyze(input: SemanticInput): Promise<SemanticOutput>;
+  /** R2: one clear refinement question from a person's raw thought (absent: no suggestions, the wording stays). */
+  rephrase?(input: RephraseInput): Promise<RephraseOutput>;
 }
 
 export const OUTPUT_SCHEMA = {

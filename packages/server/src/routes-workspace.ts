@@ -6,8 +6,8 @@ import { proposalEvent, recordAutoClose } from './auto-close.js';
 import { BUDGET_PREFIX, effectiveAi } from './ai-budget.js';
 import { withRepoDecisions, type Engine } from './engine.js';
 import { actorOf, httpError } from './http.js';
-import { addQuestion } from './questions.js';
-import { MUTATION, READ_POST, answerActionBody, checkBody, answerParams, approveBody, atlassianSiteBody, decisionBody, errors, humanQuestionBody, humanQuestionParams, idParams, impactQuery, itemKeyParams, settingsBody, withdrawBody } from './schemas.js';
+import { addQuestion, decideWording, mayDecideWording, suggestWording, type WordingAction } from './questions.js';
+import { MUTATION, READ_POST, answerActionBody, checkBody, answerParams, approveBody, atlassianSiteBody, decisionBody, errors, humanQuestionBody, humanQuestionParams, idParams, impactQuery, itemKeyParams, settingsBody, withdrawBody, wordingActionBody } from './schemas.js';
 import { deepMerge, type Settings } from './store.js';
 import type { Workspace } from './workspaces.js';
 
@@ -84,6 +84,8 @@ export interface WorkspaceRouteDeps {
   connect: ConnectConfig;
   /** Whether a client may run one more task pre-check now (POST /check); shared by every workspace. */
   checkAllowed: (client: string, now: number) => boolean;
+  /** Work that must not hold the response but must finish before the server closes (R2: the wording suggestion). */
+  background: (work: Promise<unknown>) => void;
 }
 
 /**
@@ -91,7 +93,7 @@ export interface WorkspaceRouteDeps {
  * connections, drift, audit, demo, source webhooks and live updates. Registered under `/api` for `default` and under
  * `/api/w/:ws` for every workspace.
  */
-export async function workspaceRoutes(app: FastifyInstance, { of, connect, checkAllowed }: WorkspaceRouteDeps) {
+export async function workspaceRoutes(app: FastifyInstance, { of, connect, checkAllowed, background }: WorkspaceRouteDeps) {
   // ------------------------------------------------------------------ analysis
   app.get('/analysis', async (req) => {
     const { engine } = of(req);
@@ -308,7 +310,21 @@ export async function workspaceRoutes(app: FastifyInstance, { of, connect, check
       const { store, engine } = of(req);
       const by = who(req, req.body);
       const { question, item } = await addQuestion(store, engine, req.params.key, { text: req.body.text, link: req.body.link, author: by.actor }, by);
+      // R2: the AI's suggested wording arrives with the next analysis, never holding this answer.
+      background(suggestWording(store, engine, question.id));
       return { question, item };
+    },
+  );
+
+  /** R2: the author takes, edits or rejects the AI's suggested wording; their own text is kept as written. */
+  app.post<{ Params: { key: string; id: string }; Body: { action: WordingAction; text?: string; by?: string } }>(
+    '/items/:key/questions/:id/wording',
+    { schema: { summary: 'Accept, edit or reject the suggested wording of a question', params: humanQuestionParams, body: wordingActionBody, response: errors(400, 403, 404, 409, 422), ...MUTATION } },
+    async (req) => {
+      const { store, engine } = of(req);
+      const by = who(req, req.body);
+      const mayDecide = (q: { author: string }) => mayDecideWording(req.account, q.author);
+      return decideWording(store, engine, req.params.key, req.params.id, { action: req.body.action, text: req.body.text, mayDecide }, by);
     },
   );
 

@@ -82,9 +82,15 @@ Każdy krok osobnym PR, z testami przed kodem, jak dotychczas.
   nie chcą, czy formularz był za daleko od miejsca, w którym pracują. Po stronie suity to pierwszy krok wspólnej
   aplikacji kanałów (pdi, plan programu §3.7, CH1), nie własny bot tej aplikacji; do czasu jej powstania wystarczy
   prosty odbiornik (akcja komunikatora → podpisane wywołanie API tej aplikacji).
-- [ ] **R2 — przeredagowanie przez AI.** Z surowej myśli jasne pytanie refinementowe; autor przyjmuje, poprawia albo
+- [x] **R2 — przeredagowanie przez AI.** Z surowej myśli jasne pytanie refinementowe; autor przyjmuje, poprawia albo
   odrzuca. Idzie przez istniejącą warstwę AI (redakcja, limit znaków, audyt źródeł); działa też bez AI — wtedy pytanie
   zostaje w brzmieniu autora. Ewaluacja: zachowanie sensu, brak dopisanych założeń (zestaw z `docs/AI-QUALITY-PLAN.md`).
+  *(Zrobione 2026-12-07: propozycja powstaje w tle po zapisaniu pytania, ze strony i ze Slacka, i czeka na stronie
+  historyjki; `POST /api/items/:key/questions/:id/wording` — `accept`, `edit`, `reject`, decyduje autor albo Admin.
+  Oryginał zostaje w `text`, brzmienie zespołu w `wording`. Propozycja nie jest pokazywana, gdy dopisuje liczbę, klucz
+  zgłoszenia, link albo adres spoza tekstu autora albo nic nie zmienia; wywołanie liczy się do miesięcznego limitu AI
+  i trafia do audytu. Zestaw ewaluacyjny: `packages/core/evals/rephrase.cases.json`, `npm run eval:rephrase`; płatny
+  przebieg czeka na klucz, jak ewaluacja recenzenta.)*
 - [ ] **R3 — łączenie podobnych pytań.** Grupa pytań ludzi oraz pytań silnika o to samo, z uzasadnieniem, listą
   oryginałów i autorów, rozdzieleniem i cofnięciem. Pytanie, na które odpowiada już źródło albo wcześniejsza decyzja,
   dostaje propozycję z cytatem tym samym mechanizmem co A2a. Ewaluacja: trafność połączeń, fałszywe połączenia.

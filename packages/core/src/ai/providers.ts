@@ -2,6 +2,17 @@ import Anthropic from '@anthropic-ai/sdk';
 import { AnthropicBedrockMantle } from '@anthropic-ai/bedrock-sdk';
 import { OUTPUT_SCHEMA, SYSTEM_PROMPT, renderUserPrompt, type SemanticAnalyzer, type SemanticAnswer, type SemanticChallenge, type SemanticFinding, type SemanticInput, type SemanticOutput } from './types.js';
 import { isRecord, isStringArray, oneOf } from '../guards.js';
+import { REPHRASE_SCHEMA, REPHRASE_SYSTEM_PROMPT, parseRephraseOutput, renderRephrasePrompt, type RephraseInput, type RephraseOutput } from './rephrase.js';
+import type { AiUsage } from './usage.js';
+
+/** One structured call: the system prompt, the user prompt and the JSON schema of the answer. */
+interface StructuredCall {
+  name: string;
+  system: string;
+  user: string;
+  schema: Record<string, unknown>;
+  maxTokens: number;
+}
 
 /**
  * Organization-selectable AI provider. Secrets (API keys) are never part of
@@ -80,20 +91,30 @@ class ClaudeAnalyzer implements SemanticAnalyzer {
   }
 
   async analyze(input: SemanticInput): Promise<SemanticOutput> {
+    const { text, usage } = await this.call({ name: 'specification_review', system: SYSTEM_PROMPT, user: renderUserPrompt(input), schema: OUTPUT_SCHEMA as unknown as Record<string, unknown>, maxTokens: 16000 });
+    return { ...parseOutput(text), usage };
+  }
+
+  async rephrase(input: RephraseInput): Promise<RephraseOutput> {
+    const { text, usage } = await this.call({ name: 'refinement_question', system: REPHRASE_SYSTEM_PROMPT, user: renderRephrasePrompt(input), schema: REPHRASE_SCHEMA as unknown as Record<string, unknown>, maxTokens: 1000 });
+    return { ...parseRephraseOutput(text), usage };
+  }
+
+  private async call(c: StructuredCall): Promise<{ text: string; usage: AiUsage }> {
     const useFallback = this.provider === 'anthropic' && SERVER_FALLBACK_MODELS.has(this.model);
     const response = await this.client.beta.messages.create({
       model: this.model,
-      max_tokens: 16000,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: renderUserPrompt(input) }],
-      output_config: { effort: this.cfg.effort ?? 'high', format: { type: 'json_schema', schema: OUTPUT_SCHEMA as unknown as Record<string, unknown> } },
+      max_tokens: c.maxTokens,
+      system: c.system,
+      messages: [{ role: 'user', content: c.user }],
+      output_config: { effort: this.cfg.effort ?? 'high', format: { type: 'json_schema', schema: c.schema } },
       ...(useFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
     });
     if (response.stop_reason === 'refusal') throw new Error('The model declined to analyze this item (refusal).');
     if (response.stop_reason === 'max_tokens') throw new Error('The model response was cut off (max_tokens).');
     const text = response.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
     const u = response.usage;
-    return { ...parseOutput(text), usage: { inputTokens: u.input_tokens, outputTokens: u.output_tokens, cacheReadTokens: u.cache_read_input_tokens ?? 0, cacheWriteTokens: u.cache_creation_input_tokens ?? 0 } };
+    return { text, usage: { inputTokens: u.input_tokens, outputTokens: u.output_tokens, cacheReadTokens: u.cache_read_input_tokens ?? 0, cacheWriteTokens: u.cache_creation_input_tokens ?? 0 } };
   }
 }
 
@@ -109,6 +130,18 @@ class OpenAICompatibleAnalyzer implements SemanticAnalyzer {
   }
 
   async analyze(input: SemanticInput): Promise<SemanticOutput> {
+    const { text, usage } = await this.call({ name: 'specification_review', system: SYSTEM_PROMPT, user: renderUserPrompt(input), schema: OUTPUT_SCHEMA as unknown as Record<string, unknown>, maxTokens: 16000 });
+    const out = parseOutput(text);
+    return usage ? { ...out, usage } : out;
+  }
+
+  async rephrase(input: RephraseInput): Promise<RephraseOutput> {
+    const { text, usage } = await this.call({ name: 'refinement_question', system: REPHRASE_SYSTEM_PROMPT, user: renderRephrasePrompt(input), schema: REPHRASE_SCHEMA as unknown as Record<string, unknown>, maxTokens: 1000 });
+    const out = parseRephraseOutput(text);
+    return usage ? { ...out, usage } : out;
+  }
+
+  private async call(c: StructuredCall): Promise<{ text: string; usage?: AiUsage }> {
     const res = await fetch(this.url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...this.headers },
@@ -116,17 +149,16 @@ class OpenAICompatibleAnalyzer implements SemanticAnalyzer {
         model: this.model,
         temperature: this.cfg.temperature ?? 0.2,
         messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: renderUserPrompt(input) },
+          { role: 'system', content: c.system },
+          { role: 'user', content: c.user },
         ],
-        response_format: { type: 'json_schema', json_schema: { name: 'specification_review', strict: true, schema: OUTPUT_SCHEMA } },
+        response_format: { type: 'json_schema', json_schema: { name: c.name, strict: true, schema: c.schema } },
       }),
     });
     if (!res.ok) throw new Error(`${this.provider} request failed: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
     const json = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
-    const out = parseOutput(json.choices?.[0]?.message?.content ?? '');
     const u = json.usage;
-    return u ? { ...out, usage: { inputTokens: u.prompt_tokens ?? 0, outputTokens: u.completion_tokens ?? 0, cacheReadTokens: 0, cacheWriteTokens: 0 } } : out;
+    return { text: json.choices?.[0]?.message?.content ?? '', ...(u && { usage: { inputTokens: u.prompt_tokens ?? 0, outputTokens: u.completion_tokens ?? 0, cacheReadTokens: 0, cacheWriteTokens: 0 } }) };
   }
 }
 

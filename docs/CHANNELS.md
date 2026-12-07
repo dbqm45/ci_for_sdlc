@@ -48,7 +48,9 @@ Odpowiedzi: 200 `{ question, duplicate, url? }` (`url` — strona elementu, gdy 
 przestrzeń; także cała trasa bez `CI_CHANNELS_SIGNING_SECRET`).
 
 Pytanie jak każde z R1: widzi je cały zespół z autorem, a gotowość obniża dopiero po przyjęciu przez PO. Każde
-pytanie trafia do dziennika audytu (`question`, „asked from slack”, sposób: `channels_signature`).
+pytanie trafia do dziennika audytu (`question`, „asked from slack”, sposób: `channels_signature`). Gdy przestrzeń ma AI, po
+zapisaniu pytania powstaje w tle propozycja jaśniejszego brzmienia (R2); czeka na stronie elementu, do której prowadzi
+`url`, a w Slacku nic się nie zmienia.
 
 Sekret ustawiasz jak inne: w środowisku albo w pliku `.env` w katalogu głównym repozytorium (czytają go `npm start`
 i `npm run dev`).

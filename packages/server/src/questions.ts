@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import type { HumanQuestion } from '@ci/core';
+import { redactPersonalData, rephraseProblem, type HumanQuestion, type QuestionRephrase } from '@ci/core';
+import { BUDGET_PREFIX } from './ai-budget.js';
 import type { Engine } from './engine.js';
 import { httpError, type Principal } from './http.js';
+import { atLeast, type Role } from './roles.js';
 import type { Store } from './store.js';
 
 export interface QuestionInput {
@@ -44,6 +46,100 @@ export async function addQuestion(store: Store, engine: Engine, itemKey: string,
   await store.audit({ at: question.askedAt, kind: 'question', ...audit, summary: `${itemKey}: question asked${from} (${question.id})` });
   const next = await engine.analyze(`question on ${itemKey}`);
   return { question, item: next.items.find((i) => i.key === itemKey), duplicate: false };
+}
+
+/**
+ * R2: the workspace's AI suggests a clearer wording of a person's question; the author accepts, edits or rejects it.
+ * Runs after the question is stored, never holding the answer to the person who asked. Nothing is suggested without
+ * an AI provider, when the workspace sends nothing to a model (`never`), when the question already has a suggestion or
+ * a wording, or when the suggestion adds a number, key, link or address the person did not write (`rephraseProblem`).
+ * The text goes through the workspace's redaction and size limit, like every source.
+ */
+export async function suggestWording(store: Store, engine: Engine, questionId: string): Promise<QuestionRephrase | undefined> {
+  const settings = await store.settings();
+  const { analyzer } = engine.aiAnalyzer(settings);
+  if (!analyzer?.rephrase) return undefined;
+  const q = (await store.humanQuestions()).find((x) => x.id === questionId);
+  if (!q || q.rephrase || q.wording !== undefined) return undefined;
+  const item = engine.state.result?.items.find((i) => i.key === q.itemKey);
+  const redacted = settings.security.redactPersonalData ? redactPersonalData(q.text) : q.text;
+  const text = redacted.slice(0, settings.security.maxCharsPerSource);
+  const by = `${analyzer.provider}/${analyzer.model}`;
+  const at = new Date().toISOString();
+  const note = (summary: string, details?: unknown) =>
+    settings.security.auditAiDecisions ? store.audit({ at, kind: 'ai_call', actor: by, summary, ...(details !== undefined && { details }) }) : Promise.resolve();
+  let out;
+  try {
+    out = await analyzer.rephrase({ itemKey: q.itemKey, itemTitle: item?.title ?? '', text });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    // A call the monthly limit refused never reached the model: nothing to audit.
+    if (!msg.startsWith(BUDGET_PREFIX)) await note(`AI wording suggestion for ${q.itemKey} (${q.id}) failed: ${msg.slice(0, 300)}`);
+    return undefined;
+  }
+  const problem = out.unchanged ? 'unchanged' : rephraseProblem(q.text, out.question);
+  await note(problem ? `AI wording for ${q.itemKey} (${q.id}) not shown: ${problem}` : `AI suggested a wording for ${q.itemKey} (${q.id})`, out.usage && { usage: out.usage });
+  if (problem) return undefined;
+  const rephrase: QuestionRephrase = { suggested: out.question.replace(/\s+/g, ' ').trim(), by, at };
+  let stored = false;
+  await store.updateHumanQuestions((all) =>
+    all.map((x) => {
+      // The author may have changed nothing meanwhile only if the question is still without a suggestion and wording.
+      if (x.id !== q.id || x.rephrase || x.wording !== undefined) return x;
+      stored = true;
+      return { ...x, rephrase };
+    }),
+  );
+  if (!stored) return undefined;
+  await engine.analyze(`wording suggested on ${q.itemKey}`);
+  return rephrase;
+}
+
+export type WordingAction = 'accept' | 'edit' | 'reject';
+
+/**
+ * R2: who decides how a question is worded. With accounts: the person who asked (by name, as it was recorded) or an
+ * Admin standing in for the Product Owner. Without accounts the team shares one token, as for every answer.
+ */
+export function mayDecideWording(account: { name: string; role: Role } | undefined | null, author: string): boolean {
+  return !account || account.name === author || atLeast(account.role, 'admin');
+}
+
+/**
+ * R2: the author (or an Admin, for the Product Owner) takes the suggested wording, edits it or keeps their own. The
+ * person's text stays as written; the team sees the wording from now on. 404 for an unknown question, 409 when no
+ * suggestion waits, 400 for an empty edit, 403 for someone else than the author or an Admin (checked by the caller,
+ * `mayDecide`).
+ */
+export async function decideWording(
+  store: Store,
+  engine: Engine,
+  itemKey: string,
+  id: string,
+  input: { action: WordingAction; text?: string; mayDecide: (q: HumanQuestion) => boolean },
+  audit: { actor: string; via?: Principal },
+) {
+  const q = (await store.humanQuestions()).find((x) => x.id === id && x.itemKey === itemKey);
+  if (!q) throw httpError(404, `No question ${id} on ${itemKey}`);
+  if (!input.mayDecide(q)) throw httpError(403, `Only ${q.author}, who asked, or an Admin decides how the question is worded`);
+  if (!q.rephrase || q.rephrase.outcome) throw httpError(409, `Question ${id} has no suggested wording waiting`);
+  const edited = input.text?.replace(/\s+/g, ' ').trim();
+  if (input.action === 'edit' && !edited) throw httpError(400, 'An edited wording needs its text');
+  const at = new Date().toISOString();
+  const outcome = input.action === 'accept' ? 'accepted' : input.action === 'edit' ? 'edited' : 'rejected';
+  const wording = input.action === 'accept' ? q.rephrase.suggested : input.action === 'edit' ? edited! : undefined;
+  let found: HumanQuestion | undefined;
+  await store.updateHumanQuestions((all) =>
+    all.map((x) => {
+      if (x.id !== q.id || !x.rephrase || x.rephrase.outcome) return x;
+      found = { ...x, ...(wording !== undefined && wording !== x.text && { wording }), rephrase: { ...x.rephrase, outcome, decidedBy: audit.actor, decidedAt: at } };
+      return found;
+    }),
+  );
+  if (!found) throw httpError(409, `Question ${id} has no suggested wording waiting`);
+  await store.audit({ at, kind: 'question', ...audit, summary: `${itemKey}: suggested wording of question ${id} ${outcome}` });
+  const next = await engine.analyze(`wording ${outcome} on ${itemKey}`);
+  return { question: found, item: next.items.find((i) => i.key === itemKey) };
 }
 
 /** Settings of the DI Channels link (step 16): the shared signing secret and the public address for links back. */
