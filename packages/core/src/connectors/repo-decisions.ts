@@ -24,7 +24,7 @@ interface Problem {
  *   - zrodlo: claude-cli
  *   - szkic: human
  *   - ustalenie: DES-001:TSK-1
- *   - skutek: resolve                                   ← optional: resolve (default) | accept_risk | dismiss | confirm
+ *   - skutek: resolve                                   ← optional: resolve (default) | accept_risk | dismiss | confirm (defer only on the page)
  */
 
 /** `<rule>:<item>[:<detail>]`, the id of a finding; the item is its second part. */
@@ -100,8 +100,10 @@ export function parseRepoDecisions(text: string, opts: { change: string; path: s
     }
     const effectField = e.fields.get('skutek');
     const effect = (effectField?.value || 'resolve') as DecisionEffect;
-    if (!(DECISION_EFFECTS as readonly string[]).includes(effect)) {
-      problem(`skutek must be one of ${DECISION_EFFECTS.join(', ')}`, effectField?.line);
+    // A deferral needs a return date the page asks for (R4); a decision in the repository settles the question.
+    const allowed = DECISION_EFFECTS.filter((x) => x !== 'defer');
+    if (!(allowed as readonly string[]).includes(effect)) {
+      problem(`skutek must be one of ${allowed.join(', ')}`, effectField?.line);
       continue;
     }
     const ref = e.fields.get('ref')?.value || `${opts.change}/L${e.line}`;

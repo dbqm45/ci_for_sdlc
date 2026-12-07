@@ -5,7 +5,7 @@ import { answerProposalId, decisionText, isVerbatimQuote, proposeAnswers, type A
 import { formatClaimValue } from './analysis/claims.js';
 import { createEnv, evJira, questionOptions, type AnalysisEnv, type ItemCtx } from './analysis/context.js';
 import { humanFinding } from './analysis/human.js';
-import { applyGroups, proposeGroups } from './analysis/question-groups.js';
+import { applyGroups, applyMeToo, proposeGroups } from './analysis/question-groups.js';
 import { designCoveragePercent } from './analysis/states.js';
 import { errorMessage } from './errors.js';
 import { buildContextGraph, docId, issueId, type ContextGraph } from './graph.js';
@@ -24,6 +24,7 @@ import type {
   SourceSystem,
   HumanQuestion,
   QuestionGroup,
+  MeToo,
 } from './model.js';
 import { DEFAULT_POLICY, autoCloseOf, driftReactionOf, type AnalysisPolicy } from './policy.js';
 import { hash } from './text.js';
@@ -88,6 +89,8 @@ export interface AnalyzeOptions {
   humanQuestions?: readonly HumanQuestion[];
   /** R3: groups of questions people merged, declined or took apart. */
   questionGroups?: readonly QuestionGroup[];
+  /** R4: people who said an open question is theirs too. */
+  meToo?: readonly MeToo[];
   /** Called once with the analysis environment (claims per entity, decisions by item); `checkTask` reads it. */
   onEnv?: (env: AnalysisEnv) => void;
 }
@@ -104,7 +107,7 @@ export async function analyzeProject(ctx: ProjectContext, opts: AnalyzeOptions =
   const decisions = opts.decisions ?? [];
   const policy = opts.policy ?? DEFAULT_POLICY;
   const built = buildContextGraph(ctx, decisions);
-  const env = createEnv(ctx, built, decisions, policy);
+  const env = createEnv(ctx, built, decisions, policy, now);
   opts.onEnv?.(env);
 
   const items = new Map<string, ItemAnalysis>();
@@ -170,8 +173,10 @@ export async function analyzeProject(ctx: ProjectContext, opts: AnalyzeOptions =
   for (const q of opts.humanQuestions ?? []) items.get(q.itemKey)?.findings.push(humanFinding(q));
 
   const groups = opts.questionGroups ?? [];
+  const meToo = opts.meToo ?? [];
   for (const a of items.values()) {
     applyDecisions(env, a);
+    applyMeToo(a, meToo);
     applyGroups(a, groups);
     scoreItem(env, a, ctxs.get(a.key));
   }
@@ -179,6 +184,7 @@ export async function analyzeProject(ctx: ProjectContext, opts: AnalyzeOptions =
   const suppressed = new Set(opts.suppressedAnswers ?? []);
   for (const a of items.values()) {
     applyDecisions(env, a);
+    applyMeToo(a, meToo);
     // R3: merged questions are decided with the one that stands for them and are not counted on their own.
     applyGroups(a, groups);
     scoreItem(env, a, ctxs.get(a.key));

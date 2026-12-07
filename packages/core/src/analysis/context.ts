@@ -36,6 +36,8 @@ export interface AnalysisEnv {
   decisionsByQuestion: Map<string, Decision>;
   childrenOf: Map<string, RequirementItem[]>;
   policy: AnalysisPolicy;
+  /** The analysis time (ISO); R4 compares a deferral's return date with its day. */
+  now: string;
   /** Tests per item and criterion (G4); absent when the analysis got no test results. */
   testsByItem?: Map<string, { ac: string; test: TestCase }[]>;
   /** Security scan results per change and slice (Z8c); absent when the analysis got no scan. */
@@ -44,7 +46,7 @@ export interface AnalysisEnv {
   targetsByItem?: Map<string, import('./targets.js').TargetSummary>;
 }
 
-export function createEnv(ctx: ProjectContext, built: BuiltGraph, decisions: Decision[], policy: AnalysisPolicy): AnalysisEnv {
+export function createEnv(ctx: ProjectContext, built: BuiltGraph, decisions: Decision[], policy: AnalysisPolicy, now = new Date().toISOString()): AnalysisEnv {
   const reqByKey = new Map(ctx.requirements.map((r) => [r.key, r]));
   const docsByEntity = new Map(ctx.documents.map((d) => [docId(d), d]));
   const framesByEntity = new Map(ctx.frames.map((f) => [frameId(f), f]));
@@ -85,7 +87,7 @@ export function createEnv(ctx: ProjectContext, built: BuiltGraph, decisions: Dec
       extractClaims(text, { source: 'decision', entityId: `decision:${dec.id}`, title: `Decision on ${dec.topic} (${dec.decidedBy})` }, { defaultSubject: domain, updatedAt: dec.decidedAt, pack }),
     );
   }
-  return { ctx, built, reqByKey, docsByEntity, framesByEntity, claimsByEntity, decisionsByItem, decisionsByQuestion, childrenOf, policy, testsByItem: testsByItem(ctx.requirements, ctx.tests), securityByItem: securityByItem(ctx), targetsByItem: targetsByItem(ctx) };
+  return { ctx, built, reqByKey, docsByEntity, framesByEntity, claimsByEntity, decisionsByItem, decisionsByQuestion, childrenOf, policy, now, testsByItem: testsByItem(ctx.requirements, ctx.tests), securityByItem: securityByItem(ctx), targetsByItem: targetsByItem(ctx) };
 }
 
 /** Everything the rules need to know about one item. */

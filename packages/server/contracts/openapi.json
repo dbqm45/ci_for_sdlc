@@ -744,6 +744,7 @@
                       "resolve",
                       "accept_risk",
                       "dismiss",
+                      "defer",
                       "confirm"
                     ]
                   },
@@ -754,6 +755,11 @@
                   "changeReason": {
                     "type": "string",
                     "maxLength": 2000
+                  },
+                  "revisitOn": {
+                    "type": "string",
+                    "maxLength": 10,
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
                   }
                 },
                 "required": [
@@ -1152,6 +1158,93 @@
               }
             }
           },
+          "404": {
+            "description": "Problem details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/def-0"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/def-0"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/def-0"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{key}/findings/{findingId}/me-too": {
+      "post": {
+        "summary": "Say an open question is yours too, or take it back",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "mine": {
+                    "type": "boolean"
+                  },
+                  "by": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "mine"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+            },
+            "in": "path",
+            "name": "key",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 300,
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "findingId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "responses": {
           "404": {
             "description": "Problem details",
             "content": {
@@ -2787,6 +2880,7 @@
                       "resolve",
                       "accept_risk",
                       "dismiss",
+                      "defer",
                       "confirm"
                     ]
                   },
@@ -2797,6 +2891,11 @@
                   "changeReason": {
                     "type": "string",
                     "maxLength": 2000
+                  },
+                  "revisitOn": {
+                    "type": "string",
+                    "maxLength": 10,
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
                   }
                 },
                 "required": [
@@ -3247,6 +3346,103 @@
               }
             }
           },
+          "404": {
+            "description": "Problem details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/def-0"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/def-0"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/def-0"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/w/{ws}/items/{key}/findings/{findingId}/me-too": {
+      "post": {
+        "summary": "Say an open question is yours too, or take it back",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "mine": {
+                    "type": "boolean"
+                  },
+                  "by": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "mine"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+            },
+            "in": "path",
+            "name": "ws",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+            },
+            "in": "path",
+            "name": "key",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 300,
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "findingId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "responses": {
           "404": {
             "description": "Problem details",
             "content": {

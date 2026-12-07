@@ -99,6 +99,8 @@ export const decisionBody = obj(
     effect: { enum: DECISION_EFFECTS },
     reason: str(2000),
     changeReason: str(2000),
+    /** R4: with `effect: 'defer'`, the date the question comes back open. */
+    revisitOn: str(10, { pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' }),
   },
   ['questionId', 'itemKey', 'answer'],
 );
@@ -122,6 +124,9 @@ export const humanQuestionBody = obj({ text: str(2000, { minLength: 1 }), link: 
 export const humanQuestionParams = obj({ key: str(64, { pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }), id: str(64, { pattern: '^hq-[a-f0-9]{12}$' }) }, ['key', 'id']);
 /** R2: the author takes, edits or rejects the AI's suggested wording of their question. */
 export const wordingActionBody = obj({ action: { enum: ['accept', 'edit', 'reject'] }, text: str(2000), by: str(200) }, ['action']);
+/** R4: "this is my question too" on an open question of the item, or taking it back. */
+export const meTooParams = obj({ key: str(64, { pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }), findingId: str(300, { minLength: 1 }) }, ['key', 'findingId']);
+export const meTooBody = obj({ mine: bool, by: str(200) }, ['mine']);
 /** R3: merge or decline a proposed group, split a question off a merged one, or undo it. */
 export const questionGroupParams = obj({ key: str(64, { pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }), groupId: str(64, { pattern: '^qg-[a-f0-9]{12}$' }) }, ['key', 'groupId']);
 export const questionGroupBody = obj({ action: { enum: ['merge', 'reject', 'split', 'undo'] }, findingId: str(300, { minLength: 1 }), by: str(200) }, ['action']);

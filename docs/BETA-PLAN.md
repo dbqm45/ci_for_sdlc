@@ -120,7 +120,7 @@ Zasady:
 | `source_connected` | podłączenie Jiry, Confluence, Figmy albo repo | `source` |
 | `analysis_completed` | koniec analizy | `trigger` (manual, schedule, webhook, gate), `items`, `findings_open`, `durationMs`, `ai` (tak/nie), `ai_tokens`, `ai_cost_usd` |
 | `finding_shown` | ustalenie po raz pierwszy w wyniku | `rule`, `severity`, `origin` (rule, ai) |
-| `finding_decided` | decyzja na ustaleniu | `rule`, `severity`, `origin`, `effect` (resolve, accept_risk, dismiss, confirm), `age_hours` (od `finding_shown`) |
+| `finding_decided` | decyzja na ustaleniu | `rule`, `severity`, `origin`, `effect` (resolve, accept_risk, dismiss, defer, confirm), `age_hours` (od `finding_shown`) |
 | `answer_proposal_judged` | przyjęcie, poprawka albo odrzucenie odpowiedzi ze źródła (A2a) | `outcome`, `rule` |
 | `item_approved` | zatwierdzenie historyjki | `forced` (tak/nie), `blocking_findings` |
 | `drift_detected` | dryf po zatwierdzeniu | `kind` |

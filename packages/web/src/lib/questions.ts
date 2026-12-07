@@ -35,3 +35,25 @@ export function memberLine(m: GroupMember): string {
   const who = m.author ?? (m.origin === 'ai' ? 'the AI reviewer' : 'the rules');
   return `${who}: “${m.text}”`;
 }
+
+/** R4: the line on a question put off until a date, or back from such a deferral on that date. */
+export function deferredLine(d: NonNullable<Finding['deferred']>): string {
+  return d.returned ? `Back from deferral: ${d.by} put it off until ${d.until}; it counts again.` : `Deferred by ${d.by} until ${d.until}; it comes back open on that day.`;
+}
+
+/**
+ * R4: how many people stand behind a question — who asked it plus who said it is theirs too. A count, never a ranking.
+ * Undefined when nobody besides the asker said so.
+ */
+export function peopleLine(f: Pick<Finding, 'human' | 'alsoAsked'>): string | undefined {
+  const others = f.alsoAsked ?? [];
+  if (!others.length) return undefined;
+  const count = others.length + (f.human ? 1 : 0);
+  return f.human ? `${count} people ask this: ${f.human.author}, ${others.join(', ')}` : `${count === 1 ? '1 person says' : `${count} people say`} this is their question too: ${others.join(', ')}`;
+}
+
+/** R4: the earliest return date a deferral may have (tomorrow, the viewer's day), as YYYY-MM-DD. */
+export function tomorrow(now = new Date()): string {
+  const t = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+}

@@ -59,7 +59,8 @@ interface Source {
 
 function sourcesOf(c: ItemCtx): Source[] {
   return [
-    ...c.decisions.map((d) => ({ text: decisionText(d), evidence: evDecision(d) })),
+    // A deferral (R4) says when to come back to a question, not how it is answered.
+    ...c.decisions.filter((d) => d.effect !== 'defer').map((d) => ({ text: decisionText(d), evidence: evDecision(d) })),
     ...c.docs.map((d) => ({ text: d.body, evidence: evDoc(d) })),
     ...c.frames.map((f) => ({ text: [f.name, ...f.texts].join('\n'), evidence: evFrame(f) })),
   ];
@@ -70,7 +71,7 @@ function sourcesOf(c: ItemCtx): Source[] {
  * asks the same thing (`isSameQuestion`) — gets that decision as the proposed answer, quoted whole.
  */
 function earlierDecision(c: ItemCtx, f: Finding & { question: NonNullable<Finding['question']> }): AnswerProposal | undefined {
-  const d = c.decisions.find((x) => x.questionId !== f.question.id && isSameQuestion(f.question.text, x.question));
+  const d = c.decisions.find((x) => x.effect !== 'defer' && x.questionId !== f.question.id && isSameQuestion(f.question.text, x.question));
   if (!d) return undefined;
   const quote = decisionText(d);
   return { id: answerProposalId(f.question.id, `decision:${d.id}`, quote), origin: 'rule', rule: `auto-close:${HUMAN_QUESTION_RULE}`, quote, source: { ...evDecision(d), excerpt: quote } };
@@ -101,7 +102,7 @@ export interface AiAnswer {
 export function proposeAnswers(c: ItemCtx, a: ItemAnalysis, opts: { mode: AutoCloseMode; suppressed: ReadonlySet<string>; ai?: readonly AiAnswer[] }) {
   for (const f of a.findings) {
     delete f.answer;
-    if (opts.mode === 'off' || f.status !== 'open' || !f.question || f.mergedInto || c.env.decisionsByQuestion.has(f.question.id)) continue;
+    if (opts.mode === 'off' || f.status !== 'open' || !f.question || f.mergedInto || (c.env.decisionsByQuestion.has(f.question.id) && !f.deferred?.returned)) continue;
     const q = f.question;
     const found = deterministicAnswer(c, { ...f, question: q }) ?? opts.ai?.find((x) => x.questionId === q.id)?.proposal;
     if (found && !opts.suppressed.has(found.id)) f.answer = found;

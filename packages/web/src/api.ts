@@ -239,6 +239,9 @@ export const api = {
   /** R2: the author takes, edits or rejects the AI's suggested wording; their own text is kept as written. */
   wording: (key: string, id: string, action: 'accept' | 'edit' | 'reject', text: string | undefined, by: string) =>
     req<{ item: ItemAnalysis }>('POST', `/api/items/${encodeURIComponent(key)}/questions/${encodeURIComponent(id)}/wording`, { action, ...(text !== undefined && { text }), by }),
+  /** R4: say an open question is yours too (`mine`), or take it back. */
+  meToo: (key: string, findingId: string, mine: boolean, by: string) =>
+    req<{ item: ItemAnalysis }>('POST', `/api/items/${encodeURIComponent(key)}/findings/${encodeURIComponent(findingId)}/me-too`, { mine, by }),
   /** R3: merge or decline a proposed group of questions, split one off a merged group, or undo the merge. */
   questionGroup: (key: string, groupId: string, action: 'merge' | 'reject' | 'split' | 'undo', findingId: string | undefined, by: string) =>
     req<{ item: ItemAnalysis }>('POST', `/api/items/${encodeURIComponent(key)}/question-groups/${encodeURIComponent(groupId)}`, { action, ...(findingId && { findingId }), by }),

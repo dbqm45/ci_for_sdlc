@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Decision, Finding, GroupProposal, Question } from '@ci/core';
 import { api, currentUser, errMsg } from '../api';
 import { AUTO_CLOSE, pdiDecisionLabel } from '../lib/autoClose';
-import { askedLine, localDateTime, memberLine, originalLine } from '../lib/questions';
+import { askedLine, deferredLine, localDateTime, memberLine, originalLine, peopleLine, tomorrow } from '../lib/questions';
 import { CATEGORY_LABELS, Chevron, DIMENSION_LABELS, QuestionMark, SeverityBadge, Source, StatusIcon } from './ui';
 
 /** Finding → Explanation → Evidence → Question → Decision */
@@ -30,6 +30,8 @@ export function FindingCard({ finding, decision, onChanged }: { finding: Finding
       <div className="title">{finding.title}</div>
       <p>{finding.human ? askedLine(finding.human) : finding.explanation}</p>
       {finding.human?.original !== undefined && <p className="small muted">{originalLine(finding.human)}</p>}
+      {finding.deferred && <p className={`small ${finding.deferred.returned ? 'warn' : 'muted'}`}>{deferredLine(finding.deferred)}</p>}
+      {!closed && finding.question && !finding.mergedInto && <MeToo finding={finding} onChanged={onChanged} />}
       <div>
         <button className="btn ghost sm row" onClick={() => setWhy(!why)}>
           <Chevron open={why} /> WHY? — {finding.evidence.length} source{finding.evidence.length === 1 ? '' : 's'}
@@ -71,7 +73,7 @@ export function FindingCard({ finding, decision, onChanged }: { finding: Finding
               {pdiDecisionLabel(decision)}
             </span>
           )}
-          {finding.status === 'accepted_risk' ? 'Risk accepted' : finding.status === 'dismissed' ? 'Dismissed' : 'Decided'}: {finding.resolution.summary}
+          {finding.status === 'accepted_risk' ? 'Risk accepted' : finding.status === 'dismissed' ? 'Dismissed' : finding.status === 'deferred' ? `Deferred until ${finding.deferred?.until ?? '?'}` : 'Decided'}: {finding.resolution.summary}
           {decision && (
             <span className="small" style={{ color: 'var(--muted)' }}>
               {' '}
@@ -85,6 +87,34 @@ export function FindingCard({ finding, decision, onChanged }: { finding: Finding
       )}
       {!closed && finding.answer && <AnswerBox finding={finding} onChanged={onChanged} />}
       {!closed && finding.question && <QuestionBox question={finding.question} findingId={finding.id} itemKey={finding.itemKey} onDecided={onChanged} allowRisk />}
+    </div>
+  );
+}
+
+/** R4: who stands behind the question, and "this is my question too" (or taking it back) for the viewer. */
+function MeToo({ finding, onChanged }: { finding: Finding; onChanged: () => void }) {
+  const me = currentUser();
+  const mine = !!finding.alsoAsked?.includes(me);
+  const [err, setErr] = useState<string>();
+  const line = peopleLine(finding);
+  const toggle = async () => {
+    setErr(undefined);
+    try {
+      await api.meToo(finding.itemKey, finding.id, !mine, me);
+      onChanged();
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+  return (
+    <div className="row wrap" style={{ gap: 8 }}>
+      {line && <span className="small muted">{line}</span>}
+      {finding.human?.author !== me && (
+        <button className="btn ghost sm" aria-pressed={mine} onClick={toggle} title="Counts the people who need this answered; the list is not sorted by it">
+          {mine ? 'Not my question' : 'My question too'}
+        </button>
+      )}
+      {err && <span className="small bad">{err}</span>}
     </div>
   );
 }
@@ -347,16 +377,29 @@ export function QuestionBox({
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
+  const [deferring, setDeferring] = useState(false);
+  const [until, setUntil] = useState('');
   const isOther = selected === 'Other';
   const answer = isOther ? other.trim() : selected;
 
   const submit = async (effect: Decision['effect']) => {
-    const ans = effect === 'resolve' ? answer : effect === 'accept_risk' ? 'Risk accepted' : 'Not applicable';
-    if (!ans) return;
+    const ans = effect === 'resolve' ? answer : effect === 'accept_risk' ? 'Risk accepted' : effect === 'defer' ? note.trim() || 'Deferred' : 'Not applicable';
+    if (!ans || (effect === 'defer' && !until)) return;
     setBusy(true);
     setErr(undefined);
     try {
-      await api.decide({ questionId: question.id, findingId, itemKey, topic: question.topic, question: question.text, answer: ans, note: note || undefined, decidedBy: currentUser(), effect });
+      await api.decide({
+        questionId: question.id,
+        findingId,
+        itemKey,
+        topic: question.topic,
+        question: question.text,
+        answer: ans,
+        note: (effect !== 'defer' && note) || undefined,
+        decidedBy: currentUser(),
+        effect,
+        ...(effect === 'defer' && { revisitOn: until }),
+      });
       onDecided();
     } catch (e) {
       setErr(errMsg(e));
@@ -390,6 +433,9 @@ export function QuestionBox({
             <button className="btn ghost sm" disabled={busy} onClick={() => submit('dismiss')} title="The finding does not apply">
               Not applicable
             </button>
+            <button className="btn ghost sm" disabled={busy} onClick={() => setDeferring(!deferring)} title="Come back to it on a date; until then it does not count for readiness">
+              Defer…
+            </button>
           </>
         )}
         <span className="small right decision-by">
@@ -397,6 +443,17 @@ export function QuestionBox({
           <span className="decision-by-sub">the human owns the decision</span>
         </span>
       </div>
+      {deferring && (
+        <div className="row wrap" role="group" aria-label="Defer the question">
+          <label className="small">
+            Back on <input type="date" className="input" min={tomorrow()} value={until} onChange={(e) => setUntil(e.target.value)} />
+          </label>
+          <input className="input" maxLength={500} placeholder="Why, or what we wait for (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+          <button className="btn sm" disabled={busy || !until} onClick={() => submit('defer')}>
+            Defer until this date
+          </button>
+        </div>
+      )}
       {err && <div className="banner bad">{err}</div>}
     </div>
   );
