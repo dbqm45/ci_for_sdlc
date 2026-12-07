@@ -12,7 +12,7 @@ import { placesOf, suiteConnectionsSecret, summarizeConnections, type WorkspaceS
 import type { SuiteLoginConfig } from '../src/suite-login.js';
 import { startAccounts } from './accounts-helpers.js';
 
-// The connections summary for the suite console (di-contract 0.29.0, pinned at 0.32.0, README.md, Konfiguracja): a signed machine read
+// The connections summary for the suite console (di-contract 0.29.0, pinned at 0.34.0, README.md, Konfiguracja): a signed machine read
 // of what DI Definition has stored about its tools, for the one suite organization the installation is linked to.
 
 const SECRET = 'dummy-suite-connections-secret-0123456789';
@@ -20,7 +20,7 @@ const suite: SuiteLoginConfig = { issuer: 'http://localhost:8180/realms/suite', 
 const tokenConnect: ConnectConfig = { mode: 'token', publicUrl: 'http://localhost:4317', atlassian: { clientId: '', clientSecret: '', scopes: DEFAULT_ATLASSIAN_SCOPES } };
 const oauthConnect: ConnectConfig = { mode: 'oauth', publicUrl: 'http://localhost:4317', atlassian: { clientId: 'dummy-client', clientSecret: 'dummy-client-secret', scopes: DEFAULT_ATLASSIAN_SCOPES } };
 
-const contract = (name: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`./fixtures/di-contract/0.32.0/${name}`, import.meta.url)), 'utf8'));
+const contract = (name: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`./fixtures/di-contract/0.34.0/${name}`, import.meta.url)), 'utf8'));
 const validate = new Ajv2020({ allErrors: true, strict: false }).compile(contract('connections-summary.schema.json'));
 
 const sign = (url: string, opts: { secret?: string; ts?: number } = {}) => {

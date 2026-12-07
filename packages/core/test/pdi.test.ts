@@ -464,11 +464,12 @@ describe('decision.recorded for every decision (D5, contract 0.17.0)', () => {
   });
 });
 
-// The suite's contract as pinned (0.27.0, then 0.32.0, dbqm45/di-contract suite.yaml): every event ci_for_sdlc sends —
-// each still stamped with the version its fields need — passes that version's event schema, and pdi's examples of it
-// are read. 0.23.0 dropped `status: reverted` from decisions; ci_for_sdlc never sends a decision status, so nothing
-// changes. 0.28.0–0.32.0 only add (tests.completed, connections-summary, problem.reported, source.kind agent).
-describe.each(['0.27.0', '0.32.0'])('pdi contract %s: events sent and received stay valid', (version) => {
+// The suite's contract as pinned (0.27.0, 0.32.0, then 0.34.0, dbqm45/di-contract suite.yaml): every event ci_for_sdlc
+// sends — each still stamped with the version its fields need — passes that version's event schema, and pdi's examples
+// of it are read. 0.23.0 dropped `status: reverted` from decisions; ci_for_sdlc never sends a decision status, so
+// nothing changes. 0.28.0–0.34.0 only add (tests.completed, connections-summary, problem.reported, source.kind agent,
+// service-catalog, a decision's optional authority, which ci_for_sdlc does not send).
+describe.each(['0.27.0', '0.32.0', '0.34.0'])('pdi contract %s: events sent and received stay valid', (version) => {
   const C = `PDI-C${version.split('.')[1]}`;
   const dir = new URL(`./fixtures/pdi-contract/${version}/`, import.meta.url);
   const read = (name: string) => JSON.parse(readFileSync(new URL(name, dir), 'utf8'));
