@@ -58,6 +58,25 @@
     }
   },
   {
+    "id": "parameter-table-conflict",
+    "kind": "conflict",
+    "description": "A Confluence page keeps its limits in a table, each row read as \"Parameter: …; Value: …\"; the story allows more saved cards.",
+    "input": {
+      "itemKey": "PAY-301",
+      "itemType": "story",
+      "title": "Save a card for later",
+      "sources": [
+        { "ref": "S1", "entityId": "jira:PAY-301", "source": "jira", "title": "PAY-301 Save a card for later", "content": "Type: story\nDescription:\nAs a returning customer I want to save my card so that checkout is faster.\nAcceptance criteria:\n- The customer can save up to 10 cards.\n- A saved card can be removed from the profile." },
+        { "ref": "S2", "entityId": "confluence:9001", "source": "confluence", "title": "Saved cards: limits", "content": "Limits of the saved payment methods service.\nParameter: Max saved cards; Value: 5\nParameter: Payment timeout; Value: 30 s\nParameter: Card nickname length; Value: 24 characters" }
+      ],
+      "knownFindings": [],
+      "knownQuestions": []
+    },
+    "expect": {
+      "findings": [{ "id": "card-limit", "categories": ["CONFLICT"], "refs": ["S1", "S2"], "keywords": ["10", "5"] }]
+    }
+  },
+  {
     "id": "report-vague-performance",
     "kind": "ambiguity",
     "description": "Acceptance criteria use words without measurable meaning.",

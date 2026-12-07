@@ -109,7 +109,7 @@ Lista bieżąca (zaczęta 28.10.2026, uzupełniana; daty przy pozycjach). Stan c
       - [ ] sprintdeck, po jego MVP (konta, import z Jiry): prognoza przy zadaniu w pokoju.
 - [ ] **G6, G7, P1, P2** (jedno wejście dla ludzi, miary przepływu, wspólna platforma, Jira czy repo) — decyzje
       architektoniczne do podjęcia, nie pojedyncze PR-y.
-- [ ] **Tabele z Confluence z nagłówkami przy komórkach** (źródło: artykuł „Why Your RAG Pipeline Dies on Real
+- [x] **Tabele z Confluence z nagłówkami przy komórkach** (zrobione 2026-12-07: wiersz z nagłówkiem jako „Plan: Pro; Limit EU: 5”, `colspan` i `rowspan` powtarzają nagłówek albo wartość, tabela bez nagłówka jak dawniej; `max_items` czyta też „Max saved cards: 5”) (źródło: artykuł „Why Your RAG Pipeline Dies on Real
       Documents”, P. Perrone, 2026-10-01 — tabela spłaszczona do ciągu liczb bez nagłówków, bez żadnego błędu).
       Dziś `htmlToText` (`packages/core/src/text.ts`) zamienia `</tr>` na nową linię, a komórki skleja spacjami:
       w tabeli „Plan | Limit EU | Limit US” wiersz „Pro 5 10” traci powiązanie liczby z kolumną, więc ekstraktory
