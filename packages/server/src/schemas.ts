@@ -122,6 +122,9 @@ export const humanQuestionBody = obj({ text: str(2000, { minLength: 1 }), link: 
 export const humanQuestionParams = obj({ key: str(64, { pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }), id: str(64, { pattern: '^hq-[a-f0-9]{12}$' }) }, ['key', 'id']);
 /** R2: the author takes, edits or rejects the AI's suggested wording of their question. */
 export const wordingActionBody = obj({ action: { enum: ['accept', 'edit', 'reject'] }, text: str(2000), by: str(200) }, ['action']);
+/** R3: merge or decline a proposed group, split a question off a merged one, or undo it. */
+export const questionGroupParams = obj({ key: str(64, { pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }), groupId: str(64, { pattern: '^qg-[a-f0-9]{12}$' }) }, ['key', 'groupId']);
+export const questionGroupBody = obj({ action: { enum: ['merge', 'reject', 'split', 'undo'] }, findingId: str(300, { minLength: 1 }), by: str(200) }, ['action']);
 export const answerActionBody = obj({ action: { enum: ['accept', 'edit', 'reject'] }, answer: str(5000), by: str(200) }, ['action']);
 export const answerParams = obj({ key: str(64, { pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }), proposalId: str(128, { minLength: 1 }) }, ['key', 'proposalId']);
 

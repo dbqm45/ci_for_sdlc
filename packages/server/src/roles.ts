@@ -26,6 +26,8 @@ const ROUTE_ROLES: Record<string, Role> = {
   'POST /items/:key/questions/:id/accept': 'admin',
   // R2: the author decides how their question is worded (or an Admin, checked by the route).
   'POST /items/:key/questions/:id/wording': 'member',
+  // R3: anyone on the team merges, declines, splits or undoes a group of questions (each change audited).
+  'POST /items/:key/question-groups/:groupId': 'member',
   'POST /changes/:change/request-approval': 'member',
   // D9: anyone on the team refreshes the read-only copy of the suite decisions from pdi.
   'POST /suite-decisions/refresh': 'member',

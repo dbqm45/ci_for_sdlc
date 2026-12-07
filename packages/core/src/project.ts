@@ -5,6 +5,7 @@ import { answerProposalId, decisionText, isVerbatimQuote, proposeAnswers, type A
 import { formatClaimValue } from './analysis/claims.js';
 import { createEnv, evJira, questionOptions, type AnalysisEnv, type ItemCtx } from './analysis/context.js';
 import { humanFinding } from './analysis/human.js';
+import { applyGroups, proposeGroups } from './analysis/question-groups.js';
 import { designCoveragePercent } from './analysis/states.js';
 import { errorMessage } from './errors.js';
 import { buildContextGraph, docId, issueId, type ContextGraph } from './graph.js';
@@ -22,6 +23,7 @@ import type {
   Severity,
   SourceSystem,
   HumanQuestion,
+  QuestionGroup,
 } from './model.js';
 import { DEFAULT_POLICY, autoCloseOf, driftReactionOf, type AnalysisPolicy } from './policy.js';
 import { hash } from './text.js';
@@ -84,6 +86,8 @@ export interface AnalyzeOptions {
   suppressedAnswers?: readonly string[];
   /** R1: questions people asked on work items; each becomes a finding with `origin: 'human'`. */
   humanQuestions?: readonly HumanQuestion[];
+  /** R3: groups of questions people merged, declined or took apart. */
+  questionGroups?: readonly QuestionGroup[];
   /** Called once with the analysis environment (claims per entity, decisions by item); `checkTask` reads it. */
   onEnv?: (env: AnalysisEnv) => void;
 }
@@ -165,18 +169,24 @@ export async function analyzeProject(ctx: ProjectContext, opts: AnalyzeOptions =
   // ---------------- questions people asked (R1) ----------------
   for (const q of opts.humanQuestions ?? []) items.get(q.itemKey)?.findings.push(humanFinding(q));
 
+  const groups = opts.questionGroups ?? [];
   for (const a of items.values()) {
     applyDecisions(env, a);
+    applyGroups(a, groups);
     scoreItem(env, a, ctxs.get(a.key));
   }
   crossItemPass(env, items, ctxs);
   const suppressed = new Set(opts.suppressedAnswers ?? []);
   for (const a of items.values()) {
     applyDecisions(env, a);
+    // R3: merged questions are decided with the one that stands for them and are not counted on their own.
+    applyGroups(a, groups);
     scoreItem(env, a, ctxs.get(a.key));
     // A2a: answers already in a source, for the questions still open (proposals do not change readiness).
     const c = ctxs.get(a.key);
     if (c) proposeAnswers(c, a, { mode: autoCloseOf(policy), suppressed, ai: aiAnswers.get(a.key) });
+    const proposals = proposeGroups(a, groups);
+    if (proposals.length) a.groupProposals = proposals;
   }
   blendEpicScores(items, env);
 

@@ -91,9 +91,21 @@ Każdy krok osobnym PR, z testami przed kodem, jak dotychczas.
   zgłoszenia, link albo adres spoza tekstu autora albo nic nie zmienia; wywołanie liczy się do miesięcznego limitu AI
   i trafia do audytu. Zestaw ewaluacyjny: `packages/core/evals/rephrase.cases.json`, `npm run eval:rephrase`; płatny
   przebieg czeka na klucz, jak ewaluacja recenzenta.)*
-- [ ] **R3 — łączenie podobnych pytań.** Grupa pytań ludzi oraz pytań silnika o to samo, z uzasadnieniem, listą
+- [x] **R3 — łączenie podobnych pytań.** Grupa pytań ludzi oraz pytań silnika o to samo, z uzasadnieniem, listą
   oryginałów i autorów, rozdzieleniem i cofnięciem. Pytanie, na które odpowiada już źródło albo wcześniejsza decyzja,
   dostaje propozycję z cytatem tym samym mechanizmem co A2a. Ewaluacja: trafność połączeń, fałszywe połączenia.
+  *(Zrobione 2026-12-07: porównanie jest deterministyczne — wspólne słowa treści po obcięciu do rdzenia, próg
+  podobieństwa 0,4 i co najmniej dwa wspólne słowa, a pytania „kto” i „kiedy” o to samo nie są tym samym — więc
+  uzasadnieniem propozycji jest lista wspólnych słów. Proponowane są tylko grupy z co najmniej jednym pytaniem
+  człowieka; łączy człowiek (`POST /api/items/:key/question-groups/:groupId` — `merge`, `reject`, `split`, `undo`,
+  każde w audycie). Pytaniem wiodącym jest ustalenie silnika, jeśli jest w grupie, więc połączenie nigdy nie chowa
+  ustalenia liczącego się do gotowości; decyzja w nim zamyka całą grupę. Odrzucony, cofnięty albo odłączony zestaw
+  nie wraca jako propozycja. Pytanie człowieka, na które odpowiada wcześniejsza decyzja w pytaniu o to samo, dostaje
+  ją jako propozycję A2a z cytatem. Zestaw ewaluacyjny `packages/core/evals/question-groups.cases.json`: 20 par
+  (PL/EN), wszystkie 10 „tych samych” znalezione, 1 z 10 „różnych” połączona fałszywie — „sesja wygasa” i „limit
+  czasu sesji” — zostawione jako zmierzona granica metody. Poza zakresem: łączenie i odpowiedzi przez AI dla pytań
+  ludzi — dodanie ich do wejścia recenzenta zmieniłoby klucz pamięci podręcznej AI i w trybie `on_demand` gubiło
+  zapamiętane ustalenia AI.)*
 - [ ] **R4 — stany i ważność.** Dochodzi „odłożone” z terminem powrotu (obok decyzji, akceptacji ryzyka i „nie
   dotyczy”) oraz „to też moje pytanie” jako licznik osób, nie ranking.
 

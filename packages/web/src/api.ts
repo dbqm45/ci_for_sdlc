@@ -239,6 +239,9 @@ export const api = {
   /** R2: the author takes, edits or rejects the AI's suggested wording; their own text is kept as written. */
   wording: (key: string, id: string, action: 'accept' | 'edit' | 'reject', text: string | undefined, by: string) =>
     req<{ item: ItemAnalysis }>('POST', `/api/items/${encodeURIComponent(key)}/questions/${encodeURIComponent(id)}/wording`, { action, ...(text !== undefined && { text }), by }),
+  /** R3: merge or decline a proposed group of questions, split one off a merged group, or undo the merge. */
+  questionGroup: (key: string, groupId: string, action: 'merge' | 'reject' | 'split' | 'undo', findingId: string | undefined, by: string) =>
+    req<{ item: ItemAnalysis }>('POST', `/api/items/${encodeURIComponent(key)}/question-groups/${encodeURIComponent(groupId)}`, { action, ...(findingId && { findingId }), by }),
   /** Withdraws the decision (it stays in history) and re-opens its finding. Returns undefined when the user cancels. */
   reopen: async (id: string) => {
     const reason = window.prompt('Why re-open this decision? (optional, recorded in the audit log)');

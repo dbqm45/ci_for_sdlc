@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '@ci/core';
-import { askedLine, localDateTime, orderFindings } from '../src/lib/questions';
+import { askedLine, localDateTime, memberLine, orderFindings } from '../src/lib/questions';
 
 // R1: questions people asked on the item page — newest first, times in the viewer's time zone.
 
@@ -43,5 +43,13 @@ describe('reworded question (R2)', () => {
     const { originalLine } = await import('../src/lib/questions');
     expect(originalLine({ author: 'Ola', askedAt: '2026-11-23T20:35:53.000Z', accepted: false, original: 'card expires - what then' })).toBe('In Ola’s own words: “card expires - what then”');
     expect(originalLine({ author: 'Ola', askedAt: '2026-11-23T20:35:53.000Z', accepted: false })).toBeUndefined();
+  });
+
+  it('QST-07: a merged question is listed under its group, not on its own; members say who asked', () => {
+    const merged = { ...asked('m', '2026-11-24T09:00:00.000Z'), mergedInto: 'r1' } as Finding;
+    expect(orderFindings([rule('r1'), merged]).map((f) => f.id)).toEqual(['r1']);
+    expect(memberLine({ findingId: 'a', text: 'Card expires?', origin: 'human', author: 'Ola' })).toBe('Ola: “Card expires?”');
+    expect(memberLine({ findingId: 'b', text: 'What if retry fails?', origin: 'rule' })).toBe('the rules: “What if retry fails?”');
+    expect(memberLine({ findingId: 'c', text: 'Is X allowed?', origin: 'ai' })).toBe('the AI reviewer: “Is X allowed?”');
   });
 });
