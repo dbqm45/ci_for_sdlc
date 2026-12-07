@@ -1283,7 +1283,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   });
   app.post('/api/suite-decisions/refresh', { schema: { summary: 'Refresh the copy of the suite decisions from pdi', response: errors(404, 409, 422), ...MUTATION } }, async (req) => {
     requirePdiVisible(req);
-    if (!suite.enabled) throw httpError(409, 'The copy of the suite decisions is not configured (CI_SUITE_DECISIONS_CMD).');
+    if (!suite.enabled) throw httpError(409, 'The copy of the suite decisions is not configured (CI_PDI_URL or CI_SUITE_DECISIONS_CMD).');
     await suite.refresh();
     return suite.status();
   });

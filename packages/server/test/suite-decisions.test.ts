@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { Store } from '../src/store.js';
-import { SuiteDecisions, splitCommand } from '../src/suite-decisions.js';
+import { SuiteDecisions, pdiBaseUrl, splitCommand } from '../src/suite-decisions.js';
 
 // D9 (docs/PDI-D9-PLAN.md): the copy of the suite decision index comes from `pdi-records changes` (pdi D7), here a fake
 // that answers from FAKE_INDEX like pdi does (cursor <changed_at>/<id>, pages, complete) and logs its arguments.
@@ -127,5 +127,82 @@ describe('suite decisions copy in DI Definition (D9)', () => {
     ctx = await buildApp({ dataDir: dir, adminToken: '', allowedHosts: [], allowedOrigins: [], connect: undefined, suiteDecisions: { cmd: '' } });
     expect(await api.get('/api/suite-decisions?q=postgres')).toEqual({ enabled: false, count: 0, decisions: [] });
     expect((await ctx.app.inject({ method: 'POST', url: '/api/suite-decisions/refresh' })).statusCode).toBe(409);
+  });
+});
+
+// DA4: pdi as a service. DI Definition gets its own service token (client credentials) and reads
+// GET /api/v1/decisions/changes; here a fake issuer and a fake pdi behind an injected fetch.
+describe('suite decisions copy from the pdi API (DA4)', () => {
+  const ISSUER = 'https://id.example.test/realms/suite';
+  const SECRET = 'dummy-client-secret';
+  const env = { CI_SUITE_ISSUER: ISSUER, CI_SUITE_CLIENT_SECRET: SECRET };
+
+  function fakeSuite(rows: ReturnType<typeof dec>[], opts: { pdiStatus?: number; tokenSeconds?: number } = {}) {
+    const calls: { url: string; auth?: string; body?: string }[] = [];
+    let tokens = 0;
+    const http = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      const auth = new Headers(init?.headers).get('authorization') ?? undefined;
+      calls.push({ url, ...(auth && { auth }), ...(init?.body && { body: String(init.body) }) });
+      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      if (url === `${ISSUER}/.well-known/openid-configuration`) return json(200, { issuer: ISSUER, token_endpoint: `https://id.example.test/realms/suite/protocol/openid-connect/token` });
+      if (url.endsWith('/protocol/openid-connect/token')) return json(200, { access_token: `sa-token-${++tokens}`, expires_in: opts.tokenSeconds ?? 300 });
+      const u = new URL(url);
+      if (u.pathname === '/api/v1/decisions/changes') {
+        if (opts.pdiStatus) return json(opts.pdiStatus, { error: "The application's service account has no role decisions-reader in DI Decision." });
+        const since = u.searchParams.get('since');
+        const page = rows.filter((d) => !since || `${d.changed_at}/${d.id}` > since);
+        const last = page[page.length - 1];
+        return json(200, { decisions: page, next: last ? `${last.changed_at}/${last.id}` : since, complete: true });
+      }
+      return json(404, { error: 'not found' });
+    }) as typeof fetch;
+    return { http, calls };
+  }
+
+  it('DA4-01: the address alone, https or a local http; /mcp is dropped', () => {
+    expect(pdiBaseUrl('https://mcp.example.test/mcp/')).toBe('https://mcp.example.test');
+    expect(pdiBaseUrl('http://127.0.0.1:8790')).toBe('http://127.0.0.1:8790');
+    expect(() => pdiBaseUrl('http://pdi.example.test')).toThrow(/https/);
+    expect(() => pdiBaseUrl('https://pdi.example.test/x')).toThrow(/address alone/);
+  });
+
+  it('DA4-02: the copy comes from the API with the service token, which is reused; the command is not run', async () => {
+    const f = setup([]);
+    const suite = fakeSuite([dec('DEC-1', 'Approve CHG-12 for implementation', '2026-11-20T09:00:00Z', { links: { chg: 'CHG-12' } })]);
+    const store = new Store(dir);
+    const s = new SuiteDecisions(store, { cmd: f.cmd, env: { ...f.env, ...env }, pdiUrl: 'https://mcp.example.test/mcp', fetch: suite.http });
+    expect(s.enabled).toBe(true);
+    expect(await s.refresh()).toEqual({ ok: true });
+    expect(await s.refresh()).toEqual({ ok: true });
+    expect(f.calls()).toEqual([]);
+    const reads = suite.calls.filter((c) => c.url.includes('/api/v1/'));
+    expect(reads.map((c) => c.url)).toEqual([
+      'https://mcp.example.test/api/v1/decisions/changes?limit=200',
+      'https://mcp.example.test/api/v1/decisions/changes?since=2026-11-20T09%3A00%3A00Z%2FDEC-1&limit=200',
+    ]);
+    expect(reads.every((c) => c.auth === 'Bearer sa-token-1')).toBe(true);
+    const grant = suite.calls.find((c) => c.url.endsWith('/token'))!.body!;
+    expect(new URLSearchParams(grant).get('grant_type')).toBe('client_credentials');
+    expect(new URLSearchParams(grant).get('client_id')).toBe('di-definition');
+    expect((await store.suiteDecisions()).decisions.map((d) => d.id)).toEqual(['DEC-1']);
+  });
+
+  it('DA4-03: pdi refuses — the last copy stays, the state gives pdi\'s reason, never a token or the secret', async () => {
+    setup([]);
+    const store = new Store(dir);
+    await new SuiteDecisions(store, { env, pdiUrl: 'https://mcp.example.test', fetch: fakeSuite([dec('DEC-1', 'Kept', '2026-11-20T09:00:00Z')]).http }).refresh();
+    const s = new SuiteDecisions(store, { env, pdiUrl: 'https://mcp.example.test', fetch: fakeSuite([], { pdiStatus: 403 }).http });
+    expect(await s.refresh()).toEqual({ ok: false });
+    const status = await s.status();
+    expect(status).toMatchObject({ enabled: true, count: 1, error: expect.stringMatching(/^pdi answered 403: .*decisions-reader/) });
+    expect(JSON.stringify(status)).not.toMatch(/sa-token|dummy-client-secret/);
+  });
+
+  it('DA4-04: without the suite client settings the state says what is missing', async () => {
+    setup([]);
+    const s = new SuiteDecisions(new Store(dir), { env: {}, pdiUrl: 'https://mcp.example.test', fetch: fakeSuite([]).http });
+    expect(await s.refresh()).toEqual({ ok: false });
+    expect((await s.status()).error).toMatch(/CI_SUITE_ISSUER and CI_SUITE_CLIENT_SECRET/);
   });
 });
