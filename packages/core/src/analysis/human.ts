@@ -12,7 +12,9 @@ const TITLE_MAX = 140;
  */
 export function humanFinding(q: HumanQuestion): Finding {
   const id = `${HUMAN_QUESTION_RULE}:${q.itemKey}:${q.id}`;
-  const oneLine = q.text.replace(/\s+/g, ' ').trim();
+  // R2: the agreed wording when there is one; the person's own text is kept beside it.
+  const text = q.wording ?? q.text;
+  const oneLine = text.replace(/\s+/g, ' ').trim();
   const title = oneLine.length > TITLE_MAX ? `${oneLine.slice(0, TITLE_MAX - 1)}…` : oneLine;
   return {
     id,
@@ -35,7 +37,7 @@ export function humanFinding(q: HumanQuestion): Finding {
       : [],
     question: {
       id: `q:${id}`,
-      text: q.text,
+      text,
       options: questionOptions([]),
       topic: 'refinement',
     },
@@ -47,6 +49,8 @@ export function humanFinding(q: HumanQuestion): Finding {
       accepted: q.accepted,
       ...(q.acceptedBy && { acceptedBy: q.acceptedBy }),
       ...(q.link && { link: q.link }),
+      ...(q.wording !== undefined && q.wording !== q.text && { original: q.text }),
+      ...(q.rephrase && !q.rephrase.outcome && { suggestion: q.rephrase.suggested }),
     },
   };
 }

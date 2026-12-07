@@ -234,5 +234,14 @@ export function budgeted(inner: SemanticAnalyzer, budget: AiBudget, workspace: s
       await budget.record(workspace, out.usage ? aiCallCost(out.usage, price) : undefined);
       return out;
     },
+    ...(inner.rephrase && {
+      async rephrase(input: Parameters<NonNullable<SemanticAnalyzer['rephrase']>>[0]) {
+        const s = budget.status(workspace);
+        if (s.exhausted) throw new AiBudgetExceededError(budgetMessage(s));
+        const out = await inner.rephrase!(input);
+        await budget.record(workspace, out.usage ? aiCallCost(out.usage, price) : undefined);
+        return out;
+      },
+    }),
   };
 }

@@ -20,7 +20,7 @@ import { CALLBACK_PATH, ConnectError, STATE_COOKIE, connectConfigFromEnv, cookie
 import type { Engine } from './engine.js';
 import { PdiLink, pdiSignatureProblem, type PdiOptions } from './pdi.js';
 import { SuiteDecisions, type SuiteDecisionsOptions } from './suite-decisions.js';
-import { addQuestion, parseChannelQuestion, type ChannelsOptions } from './questions.js';
+import { addQuestion, parseChannelQuestion, suggestWording, type ChannelsOptions } from './questions.js';
 import { ORGANIZATION_PATTERN, SUITE_CONNECTIONS_PATH, SUITE_CONNECTIONS_PER_MINUTE, contractTime, placesOf, readWorkspaceSources, suiteAppId, suiteConnectionsSecret, suiteSignatureProblem, summarizeConnections, toolsUsed, type ConnectionsSummary } from './suite-connections.js';
 import { actorOf, guardConfigFromEnv, httpError, notFound, registerGuards, registerProblemHandler, type GuardConfig } from './http.js';
 import { ensure, who, withoutSecret, workspaceRoutes } from './routes-workspace.js';
@@ -145,8 +145,17 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     await migrate(pool);
   }
   const storage = pool ? new PgStorage(pool) : new FileStorage(opts.dataDir);
-  /** Resolves when the background work (e.g. the beta job after a join) is done; set below. */
+  /** Resolves when the background work (e.g. the beta job after a join, R2's wording suggestion) is done. */
   let settle: () => Promise<void> = async () => undefined;
+  /** Work that must not hold a response but must finish before the server closes. */
+  const background = new Set<Promise<unknown>>();
+  const inBackground = (work: Promise<unknown>) => {
+    const p = work.catch((e) => app.log.error(e)).finally(() => background.delete(p));
+    background.add(p);
+  };
+  settle = async () => {
+    while (background.size) await Promise.allSettled([...background]);
+  };
   /** Usage measurement after each analysis (T8); set once the beta and the accounts are known. */
   let afterAnalysis: ((w: Workspace) => Promise<void>) | undefined;
   // The platform's AI and the monthly limit per workspace (T4, docs/AI-PLATFORM.md); none = each workspace's own AI.
@@ -506,7 +515,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       scope.addHook('preHandler', async (req) => {
         if (!visible(req, main)) throw httpError(404, `No workspace ${DEFAULT_WORKSPACE}`);
       });
-      await workspaceRoutes(scope, { of: () => main, connect, checkAllowed });
+      await workspaceRoutes(scope, { of: () => main, connect, checkAllowed, background: inBackground });
     },
     { prefix: '/api' },
   );
@@ -524,7 +533,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
         const w = workspaces.get(id);
         if (!w || !visible(req, w)) throw httpError(404, `No workspace ${id}`);
       });
-      await workspaceRoutes(scope, { of: (req: FastifyRequest) => workspaces.get((req.params as { ws: string }).ws)!, connect, checkAllowed });
+      await workspaceRoutes(scope, { of: (req: FastifyRequest) => workspaces.get((req.params as { ws: string }).ws)!, connect, checkAllowed, background: inBackground });
     },
     { prefix: '/api/w/:ws' },
   );
@@ -648,15 +657,6 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     return reply.code(204).send();
   });
 
-  /** Work that must not hold a response but must finish before the server closes. */
-  const background = new Set<Promise<unknown>>();
-  const inBackground = (work: Promise<unknown>) => {
-    const p = work.catch((e) => app.log.error(e)).finally(() => background.delete(p));
-    background.add(p);
-  };
-  settle = async () => {
-    while (background.size) await Promise.allSettled([...background]);
-  };
   // D9: the copy of the suite decisions — at start and every 15 minutes, never holding a response.
   if (suite.enabled) inBackground(suite.refresh());
   const suiteTimer = suite.enabled ? setInterval(() => inBackground(suite.refresh()), 15 * 60_000) : undefined;
@@ -1408,6 +1408,8 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
         { text: q.text, link: q.link, author, ...(suiteId && { authorId: suiteId }), via: { platform: q.platform, user: q.author.user, event: q.id } },
         { actor: author, via: 'channels_signature' },
       );
+      // R2: the suggested wording waits on the item page, where the link below leads.
+      if (!duplicate) inBackground(suggestWording(w.store, w.engine, question.id));
       const base = connect.publicUrl?.replace(/\/+$/, '');
       return { question, duplicate, ...(base && { url: `${base}/#${workspacePath(w.id === DEFAULT_WORKSPACE ? undefined : w.id)}/item/${encodeURIComponent(q.item)}` }) };
     });

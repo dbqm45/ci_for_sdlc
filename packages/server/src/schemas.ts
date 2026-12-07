@@ -120,6 +120,8 @@ export const approvalRequestBody = { ...obj({ by: str(200), note: str(500) }), n
 /** R1: a question a person adds to a work item; the author comes from the session. */
 export const humanQuestionBody = obj({ text: str(2000, { minLength: 1 }), link: str(500), by: str(200) }, ['text']);
 export const humanQuestionParams = obj({ key: str(64, { pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }), id: str(64, { pattern: '^hq-[a-f0-9]{12}$' }) }, ['key', 'id']);
+/** R2: the author takes, edits or rejects the AI's suggested wording of their question. */
+export const wordingActionBody = obj({ action: { enum: ['accept', 'edit', 'reject'] }, text: str(2000), by: str(200) }, ['action']);
 export const answerActionBody = obj({ action: { enum: ['accept', 'edit', 'reject'] }, answer: str(5000), by: str(200) }, ['action']);
 export const answerParams = obj({ key: str(64, { pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }), proposalId: str(128, { minLength: 1 }) }, ['key', 'proposalId']);
 

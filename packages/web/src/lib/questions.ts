@@ -23,3 +23,8 @@ export function askedLine(human: NonNullable<Finding['human']>, timeZone?: strin
     : 'waiting for the Product Owner to accept it — until then it does not change readiness';
   return `Asked by ${human.author} on ${when}; ${state}.`;
 }
+
+/** R2: the person's own words under a reworded question, so the team always sees what was really asked. */
+export function originalLine(human: NonNullable<Finding['human']>): string | undefined {
+  return human.original === undefined ? undefined : `In ${human.author}’s own words: “${human.original}”`;
+}

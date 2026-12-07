@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Decision, Finding, Question } from '@ci/core';
 import { api, currentUser, errMsg } from '../api';
 import { AUTO_CLOSE, pdiDecisionLabel } from '../lib/autoClose';
-import { askedLine, localDateTime } from '../lib/questions';
+import { askedLine, localDateTime, originalLine } from '../lib/questions';
 import { CATEGORY_LABELS, Chevron, DIMENSION_LABELS, QuestionMark, SeverityBadge, Source, StatusIcon } from './ui';
 
 /** Finding → Explanation → Evidence → Question → Decision */
@@ -29,6 +29,7 @@ export function FindingCard({ finding, decision, onChanged }: { finding: Finding
       </div>
       <div className="title">{finding.title}</div>
       <p>{finding.human ? askedLine(finding.human) : finding.explanation}</p>
+      {finding.human?.original !== undefined && <p className="small muted">{originalLine(finding.human)}</p>}
       <div>
         <button className="btn ghost sm row" onClick={() => setWhy(!why)}>
           <Chevron open={why} /> WHY? — {finding.evidence.length} source{finding.evidence.length === 1 ? '' : 's'}
@@ -54,6 +55,7 @@ export function FindingCard({ finding, decision, onChanged }: { finding: Finding
         </div>
       )}
       {finding.needsConfirmation && finding.question && <ConfirmButton finding={finding} onChanged={onChanged} />}
+      {finding.human?.suggestion !== undefined && finding.status === 'open' && <WordingBox finding={finding} onChanged={onChanged} />}
       {finding.human && !finding.human.accepted && finding.status === 'open' && <AcceptQuestionButton finding={finding} onChanged={onChanged} />}
       {finding.resolution && (
         <div className="resolution row" style={{ gap: 8 }}>
@@ -141,6 +143,58 @@ function AnswerBox({ finding, onChanged }: { finding: Finding; onChanged: () => 
         )}
         <button className="btn ghost sm" disabled={busy} onClick={() => act('reject')} title="This does not answer the question; it will not be proposed again">
           Reject
+        </button>
+      </div>
+      {err && <div className="banner bad">{err}</div>}
+    </div>
+  );
+}
+
+/** R2: the AI's clearer wording of a person's question; the author uses it, edits it or keeps their own. */
+function WordingBox({ finding, onChanged }: { finding: Finding; onChanged: () => void }) {
+  const suggested = finding.human!.suggestion!;
+  const id = finding.id.split(':').pop()!;
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(suggested);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const act = async (action: 'accept' | 'edit' | 'reject') => {
+    setBusy(true);
+    setErr(undefined);
+    try {
+      await api.wording(finding.itemKey, id, action, action === 'edit' ? text : undefined, currentUser());
+      onChanged();
+    } catch (e) {
+      setErr(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="answer-found" role="group" aria-label="Suggested wording">
+      <div className="row wrap" style={{ gap: 8 }}>
+        <span className="badge accent" title="Suggested by the AI; the question keeps your words until you choose">AI</span>
+        <span>Suggested wording:</span>
+      </div>
+      <blockquote>«{suggested}»</blockquote>
+      {editing && <textarea className="input" aria-label="Edited wording" maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} />}
+      <div className="row wrap decision-actions">
+        {editing ? (
+          <button className="btn accent-outline sm" disabled={busy || !text.trim()} onClick={() => act('edit')}>
+            Save wording
+          </button>
+        ) : (
+          <>
+            <button className="btn accent-outline sm" disabled={busy} onClick={() => act('accept')} title="The team sees this wording; your own words stay beside it">
+              Use this wording
+            </button>
+            <button className="btn sm" disabled={busy} onClick={() => setEditing(true)}>
+              Edit
+            </button>
+          </>
+        )}
+        <button className="btn ghost sm" disabled={busy} onClick={() => act('reject')} title="The question stays as you wrote it">
+          Keep mine
         </button>
       </div>
       {err && <div className="banner bad">{err}</div>}

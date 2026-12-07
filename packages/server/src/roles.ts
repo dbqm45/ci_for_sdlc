@@ -24,6 +24,8 @@ const ROUTE_ROLES: Record<string, Role> = {
   // R1: anyone on the team asks; accepting a question for readiness is the Product Owner's call (Admin here).
   'POST /items/:key/questions': 'member',
   'POST /items/:key/questions/:id/accept': 'admin',
+  // R2: the author decides how their question is worded (or an Admin, checked by the route).
+  'POST /items/:key/questions/:id/wording': 'member',
   'POST /changes/:change/request-approval': 'member',
   // D9: anyone on the team refreshes the read-only copy of the suite decisions from pdi.
   'POST /suite-decisions/refresh': 'member',

@@ -1,10 +1,11 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { SemanticOutput } from '../../src/index.js';
+import type { RephraseOutput, SemanticOutput } from '../../src/index.js';
 
 /**
  * OpenAI-compatible chat completions mock (test data generator, stage E2) for the `custom` AI provider. Answers every
- * review with the same deterministic finding and challenge built from the prompt, so tests need no model and no key.
+ * review with the same deterministic finding and challenge built from the prompt, and every wording request (R2) with
+ * `mockRephrase`, so tests need no model and no key.
  * Listens on 127.0.0.1 only, accepts a single dummy key and never forwards anything upstream.
  */
 export interface AiMockOptions {
@@ -61,6 +62,16 @@ export function mockReview(prompt: string): SemanticOutput {
   };
 }
 
+/**
+ * R2: the wording the mock suggests for a rephrase prompt (renderRephrasePrompt): the person's thought as one line,
+ * starting with a capital and ending with a question mark; a thought that already does is returned unchanged.
+ */
+export function mockRephrase(prompt: string): Omit<RephraseOutput, 'usage'> {
+  const thought = (/<thought>\n([\s\S]*?)\n<\/thought>/.exec(prompt)?.[1] ?? '').replace(/\s+/g, ' ').trim();
+  const question = `${thought.charAt(0).toUpperCase()}${thought.slice(1).replace(/[.!?\s]+$/, '')}?`;
+  return { question, unchanged: question === thought };
+}
+
 export async function startAiMock(opts: AiMockOptions = {}): Promise<AiMock> {
   const apiKey = opts.apiKey ?? DUMMY_AI_API_KEY;
   const requests: AiMockRequest[] = [];
@@ -92,7 +103,13 @@ export async function startAiMock(opts: AiMockOptions = {}): Promise<AiMock> {
         object: 'chat.completion',
         created: 0,
         model: body.model ?? 'mock',
-        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(mockReview(prompt)) } }],
+        choices: [
+          {
+            index: 0,
+            finish_reason: 'stop',
+            message: { role: 'assistant', content: JSON.stringify(body.response_format?.json_schema?.name === 'refinement_question' ? mockRephrase(prompt) : mockReview(prompt)) },
+          },
+        ],
       });
     });
   });

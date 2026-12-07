@@ -37,3 +37,11 @@ describe('item page questions', () => {
     );
   });
 });
+
+describe('reworded question (R2)', () => {
+  it('QST-06: the person’s own words are shown under a reworded question, nothing when there is none', async () => {
+    const { originalLine } = await import('../src/lib/questions');
+    expect(originalLine({ author: 'Ola', askedAt: '2026-11-23T20:35:53.000Z', accepted: false, original: 'card expires - what then' })).toBe('In Ola’s own words: “card expires - what then”');
+    expect(originalLine({ author: 'Ola', askedAt: '2026-11-23T20:35:53.000Z', accepted: false })).toBeUndefined();
+  });
+});
