@@ -106,6 +106,18 @@
         "connections-summary.schema.json": "packages/server/test/fixtures/di-contract/0.32.0/connections-summary.schema.json",
         "examples/connections-summary.json": "packages/server/test/fixtures/di-contract/0.32.0/connections-summary.json"
       }
+    },
+    {
+      "version": "0.34.0",
+      "files": {
+        "event.schema.json": "packages/core/test/fixtures/pdi-contract/0.34.0/event.schema.json",
+        "examples/event-readiness.changed.json": "packages/core/test/fixtures/pdi-contract/0.34.0/event-readiness.changed.json",
+        "examples/event-gate.requested.json": "packages/core/test/fixtures/pdi-contract/0.34.0/event-gate.requested.json",
+        "examples/event-gate.decided.json": "packages/core/test/fixtures/pdi-contract/0.34.0/event-gate.decided.json",
+        "examples/event-decision.recorded.json": "packages/core/test/fixtures/pdi-contract/0.34.0/event-decision.recorded.json",
+        "connections-summary.schema.json": "packages/server/test/fixtures/di-contract/0.34.0/connections-summary.schema.json",
+        "examples/connections-summary.json": "packages/server/test/fixtures/di-contract/0.34.0/connections-summary.json"
+      }
     }
   ]
 }
