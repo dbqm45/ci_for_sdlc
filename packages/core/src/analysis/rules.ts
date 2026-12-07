@@ -7,6 +7,7 @@ import { tokenize } from '../text.js';
 import { docId } from '../graph.js';
 import { workItemsUnder } from '../hierarchy.js';
 import { STORY_SHAPE_RULES } from './story-shape.js';
+import { BOUNDARY_RULES } from './boundary.js';
 import { RELEASE_RULES } from './release-plan.js';
 import { TEST_RULES } from './test-trace.js';
 import { API_RULES } from './api-contract.js';
@@ -615,6 +616,8 @@ export const RULES: Rule[] = [
   },
   // ------------------------------------------------------------------ story shape (STORY-001…003, AC-001…004)
   ...STORY_SHAPE_RULES,
+  // ------------------------------------------------------------------ threshold boundary (AC-005)
+  ...BOUNDARY_RULES,
   // ------------------------------------------------------------------ release plan (REL-001…006)
   ...RELEASE_RULES,
   ...TEST_RULES,

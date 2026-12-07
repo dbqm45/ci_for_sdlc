@@ -89,6 +89,7 @@
 | AC-002 | story | result that is not observable ("works", "poprawnie"); skipped where REQ-003 already fired |
 | AC-003 | story | AC describes implementation (provider, table, protocol, mechanism) |
 | AC-004 | story | more than one action in one scenario |
+| AC-005 | story | a numeric threshold in a criterion or business rule ("co najmniej / powyżej / do N", "at least / above / up to N", ≥, >) with no criterion or rule giving N or a value just on the other side; asks whether exactly N meets it |
 | BUG-001..003 | bug | incomplete report, no related story, no regression test |
 | BUG-004 | bug | bug matches an open finding of the related story (root cause) |
 | DEP-001 | all | depends on an item that is not ready |

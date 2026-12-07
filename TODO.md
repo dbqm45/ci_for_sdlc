@@ -132,7 +132,7 @@ Lista bieżąca (zaczęta 28.10.2026, uzupełniana; daty przy pozycjach). Stan c
       - Założenie z `invalidated_if` spełnione albo minął `review_by` → osobne ustalenie „rozważ decyzję ponownie”.
       - Szablon PR z sekcją „Wpływ na decyzje” (`.github/pull_request_template.md`), ten sam co w pdi i tf.
       - Bez osobnego `INDEX.md` decyzji w repo: katalogiem jest rejestr pdi.
-- [ ] **Reguła: próg w historyjce bez scenariusza na granicy** (źródło: artykuł „Failing Example as the Start of a
+- [x] **Reguła: próg w historyjce bez scenariusza na granicy** (zrobione 2026-12-07: AC-005, `packages/core/src/analysis/boundary.ts`; pytanie o kontrprzykład nadal czeka) (źródło: artykuł „Failing Example as the Start of a
       Spec”, J. Wąsowski, 2026-10-28 — „rabat od 100,00” zaimplementowany jako `>` zamiast `>=`; błąd złapał tylko
       przykład dokładnie na progu). Dziś AC-001…004 sprawdzają format, obserwowalny wynik i jedną akcję, a
       `release-plan.ts` ma już wzorzec progu (`THRESHOLD`), ale tylko dla sekcji MVP eposu.
@@ -140,7 +140,7 @@ Lista bieżąca (zaczęta 28.10.2026, uzupełniana; daty przy pozycjach). Stan c
         („co najmniej / powyżej / do N”, `≥`, `>`) i żaden scenariusz nie podaje wartości N ani wartości tuż po drugiej
         stronie → ustalenie z pytaniem „Czy dokładnie N spełnia warunek?” (opcje: tak / nie / nie wiem). Słowa
         „powyżej” i „do” bez doprecyzowania to też pytanie o granicę.
-      - Później, osobno: pytanie o kontrprzykład (czy reguła łączy się z innymi rabatami, zwrotem, wartością ujemną)
+      - [ ] Później, osobno: pytanie o kontrprzykład (czy reguła łączy się z innymi rabatami, zwrotem, wartością ujemną)
         — tylko jeśli pierwsza reguła nie da szumu na danych demo.
       - Sprawdzenie: strażnik pokrycia reguł (demo z progiem), test na polskim i angielskim brzmieniu, brak ustalenia,
         gdy scenariusze mają 99,99 / 100,00.

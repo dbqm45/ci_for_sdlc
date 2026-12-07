@@ -89,6 +89,7 @@ export function demoProject(): ProjectContext {
         'If the session expired, the user is redirected to sign in and returns to the form afterwards.',
         'If the device is offline, an offline message is shown and nothing is saved.',
         'If the user leaves the page before saving, nothing is stored.',
+        'With 5 saved cards, "Save card" is disabled and the message "You can save up to 5 cards" is shown.',
       ],
       businessRules: ['A customer can store a maximum of 5 cards.'],
       remoteLinks: [figmaUrl('1:1'), `${WIKI}/PAY/pages/2001`],
