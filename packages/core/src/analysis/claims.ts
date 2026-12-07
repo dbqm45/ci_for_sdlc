@@ -104,7 +104,10 @@ export const GENERAL_EXTRACTORS: ClaimExtractor[] = [
     attribute: 'max_items',
     match: (s) => {
       const m = /(?:max(?:imum)?(?: of)?|up to|at most|no more than|limit(?:ed)? to)\s*(\d+)\s*(?:saved\s+)?(cards|payment methods|methods|items|addresses)/i.exec(s);
-      return m ? [Number(m[1]), m[2]!.toLowerCase()] : undefined;
+      if (m) return [Number(m[1]), m[2]!.toLowerCase()];
+      // A table row as htmlToText writes it ("Parameter: Max saved cards; Value: 5"), or "the maximum number of cards is 5".
+      const n = /\b(?:max(?:imum)?|limit)(?: number of)?\s+(?:saved\s+)?(cards|payment methods|methods|items|addresses)\b[^.\d]{0,40}?(\d+)\b(?!\s*(?:%|[.,]\d))/i.exec(s);
+      return n ? [Number(n[2]), n[1]!.toLowerCase()] : undefined;
     },
   },
   {

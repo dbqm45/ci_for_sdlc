@@ -125,9 +125,114 @@ function decodeEntities(text: string): string {
   });
 }
 
+interface Cell {
+  header: boolean;
+  span: number;
+  rows: number;
+  text: string;
+}
+
+/** A row laid out in columns: a cell from a row above that spans this one keeps its place (and its text). */
+interface Placed {
+  col: number;
+  cell: Cell;
+}
+
+/** A cell's text as one line: inner tags and line breaks become spaces. */
+function cellText(inner: string): string {
+  return decodeEntities(inner.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+function tableRows(table: string): { rows: Cell[][]; headRows: number } {
+  const rows: Cell[][] = [];
+  let headRows = 0;
+  const parts = /<thead\b[^>]*>([\s\S]*?)<\/thead>/i.exec(table);
+  for (const m of table.matchAll(/<tr\b[^>]*>([\s\S]*?)(?=<\/tr>|<tr\b|<\/t(?:head|body|foot)>|$)/gi)) {
+    const cells: Cell[] = [];
+    for (const c of m[1]!.matchAll(/<(th|td)\b([^>]*)>([\s\S]*?)(?=<\/t[hd]>|<t[hd]\b|$)/gi)) {
+      const attr = (name: string) => Math.min(Math.max(Number(new RegExp(`\\b${name}\\s*=\\s*["']?(\\d+)`, 'i').exec(c[2]!)?.[1] ?? 1), 1), 50);
+      cells.push({ header: c[1]!.toLowerCase() === 'th', span: attr('colspan'), rows: attr('rowspan'), text: cellText(c[3]!) });
+    }
+    if (!cells.length) continue;
+    if (parts && m.index! >= parts.index && m.index! < parts.index + parts[0].length) headRows = rows.length + 1;
+    rows.push(cells);
+  }
+  if (!headRows && rows[0]?.every((c) => c.header)) headRows = 1;
+  return { rows, headRows };
+}
+
+function placeRows(rows: Cell[][]): Placed[][] {
+  const carried: { cell: Cell; left: number }[] = [];
+  return rows.map((row) => {
+    const placed: Placed[] = [];
+    let col = 0;
+    const next = (): number => {
+      while (carried[col]?.left) {
+        placed.push({ col, cell: carried[col]!.cell });
+        carried[col]!.left--;
+        col += carried[col]!.cell.span;
+      }
+      return col;
+    };
+    for (const cell of row) {
+      const at = next();
+      placed.push({ col: at, cell });
+      if (cell.rows > 1) carried[at] = { cell, left: cell.rows - 1 };
+      col = at + cell.span;
+    }
+    next();
+    return placed.sort((a, b) => a.col - b.col);
+  });
+}
+
+/**
+ * A table with a header (a `<thead>` row, else a first row of `<th>` only) becomes one line per row,
+ * `Plan: Pro; Limit EU: 5`, so a row reads as a sentence the claim extractors understand. A header cell
+ * spanning several columns names each of them; a data cell spanning columns takes their headers, joined
+ * by " / ". A table without a header stays one line per row, cells separated by spaces.
+ */
+function tableToText(table: string): string {
+  const { rows, headRows } = tableRows(table);
+  if (!headRows) return rows.map((r) => r.map((c) => c.text).filter(Boolean).join(' ')).join('\n');
+  const grid = placeRows(rows);
+  const headers: string[] = [];
+  for (const row of grid.slice(0, headRows))
+    for (const { col, cell } of row) {
+      if (!cell.text) continue;
+      for (let i = col; i < col + cell.span; i++) if (!headers[i]?.endsWith(cell.text)) headers[i] = headers[i] ? `${headers[i]} ${cell.text}` : cell.text;
+    }
+  const lines: string[] = [];
+  for (const row of grid.slice(headRows)) {
+    const pairs: string[] = [];
+    for (const { col, cell: c } of row) {
+      const names = [...new Set(headers.slice(col, col + c.span).filter(Boolean))];
+      if (!c.text) continue;
+      pairs.push(names.length ? `${names.join(' / ')}: ${c.text}` : c.text);
+    }
+    if (pairs.length) lines.push(pairs.join('; '));
+  }
+  return lines.join('\n');
+}
+
+/** Innermost tables first, so a table nested in a cell is read as that cell's text. */
+function replaceTables(html: string): string {
+  let out = html;
+  for (let i = 0; i < 20; i++) {
+    const next = out.replace(/<table\b[^>]*>((?:(?!<table\b)[\s\S])*?)<\/table>/gi, (_, inner: string) => `\n${escapeText(tableToText(inner))}\n`);
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+/** Table text goes back into the HTML, so it is re-escaped for the one decoding pass after. */
+function escapeText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 export function htmlToText(html: string): string {
   return decodeEntities(
-    html
+    replaceTables(html)
       .replace(/<\s*(br|\/p|\/li|\/h\d|\/tr|\/div)\s*\/?>/gi, '\n')
       .replace(/<li[^>]*>/gi, '\n- ')
       .replace(/<[^>]+>/g, ' '),
