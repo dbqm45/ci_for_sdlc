@@ -530,6 +530,46 @@ export interface Finding {
   confirmation?: { decisionId: string; by: string; at: string };
   /** A2a: the answer to the finding's question found in one of the item's sources, with a verbatim quote. */
   answer?: AnswerProposal;
+  /** R3: merged into another finding's question (its id): decided with it and not counted on its own. */
+  mergedInto?: string;
+  /** R3: this finding's question stands for a merged group; every member with its own words and author. */
+  group?: { id: string; reason: string; mergedBy: string; members: GroupMember[] };
+}
+
+/** R3: one question of a group, in its own words. */
+export interface GroupMember {
+  findingId: string;
+  text: string;
+  origin: Finding['origin'];
+  author?: string;
+}
+
+/** R3: questions of one item that look like the same question, for a person to merge or decline. */
+export interface GroupProposal {
+  /** Stable for the same set of findings. */
+  id: string;
+  members: GroupMember[];
+  /** The finding that would stand for the group (`choosePrimary`). */
+  primary: string;
+  reason: string;
+}
+
+/**
+ * R3: a group a person merged (`merged`), declined as not the same question (`rejected`) or took apart (`undone`).
+ * Members are finding ids; one split off leaves the group (`split`). Declined and undone sets are not proposed again.
+ */
+export interface QuestionGroup {
+  readonly id: string;
+  readonly itemKey: string;
+  readonly members: readonly string[];
+  readonly primary: string;
+  readonly reason: string;
+  readonly state: 'merged' | 'rejected' | 'undone';
+  readonly by: string;
+  readonly at: string;
+  readonly changedBy?: string;
+  readonly changedAt?: string;
+  readonly split?: readonly { readonly findingId: string; readonly by: string; readonly at: string }[];
 }
 
 /**
@@ -755,6 +795,8 @@ export interface ItemAnalysis {
   releasePlan?: ReleasePlan;
   /** Each criterion with the tests that name it, when some test names the item (G4). */
   acTests?: AcTestResult[];
+  /** R3: open questions that look like the same question, to merge or decline. */
+  groupProposals?: GroupProposal[];
   checklist: ChecklistGroup[];
 }
 

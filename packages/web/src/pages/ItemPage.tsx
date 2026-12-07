@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import type { ContextRef, ItemAnalysis } from '@ci/core';
 import { useApp } from '../App';
 import { api, currentUser, currentWorkspace, type GraphData, type ItemDetail, errMsg } from '../api';
-import { FindingCard, QuestionBox } from '../components/FindingCard';
+import { FindingCard, GroupProposalBox, QuestionBox } from '../components/FindingCard';
 import { GraphView } from '../components/GraphView';
 import { SuiteDecisions } from '../components/SuiteDecisions';
 import { Modal } from '../components/Modal';
@@ -65,6 +65,7 @@ export function ItemPage({ itemKey, focusFinding }: { itemKey: string; focusFind
   const a = d.item;
   const open = orderFindings(a.findings.filter((f) => f.status === 'open'));
   const closed = orderFindings(a.findings.filter((f) => f.status !== 'open'));
+  const proposals = a.groupProposals ?? [];
   const openChallenges = a.challenges.filter((c) => !c.answered);
   const decisionFor = (qid?: string) => d.decisions.find((x) => x.questionId === qid);
 
@@ -288,6 +289,9 @@ export function ItemPage({ itemKey, focusFinding }: { itemKey: string; focusFind
               {tab === 'findings' && (
                 <>
                   <AskQuestion itemKey={a.key} onAsked={changed} />
+                  {proposals.map((p) => (
+                    <GroupProposalBox key={p.id} itemKey={a.key} proposal={p} onChanged={changed} />
+                  ))}
                   {open.length === 0 && <div className="empty">No open findings. {a.readiness === 'ready' && 'This item is ready for implementation.'}</div>}
                   {open.map((f) => (
                     <FindingCard key={f.id} finding={f} onChanged={changed} />

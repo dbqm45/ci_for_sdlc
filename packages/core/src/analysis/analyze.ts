@@ -108,6 +108,8 @@ export function applyDecisions(env: AnalysisEnv, a: ItemAnalysis) {
 function actionFor(env: AnalysisEnv, f: Finding): SeverityAction {
   const base = env.policy.actions[f.severity];
   f.needsConfirmation = undefined;
+  // R3: a question merged into another counts through that one only.
+  if (f.mergedInto) return 'record';
   if (f.origin === 'drift') return driftReactionOf(env.policy) === 'review_required' ? 'block' : base === 'record' ? 'record' : 'notify';
   // R1: a person's question counts for readiness only once the Product Owner accepted it (owner's decision 2026-11-22).
   if (f.origin === 'human') return f.human?.accepted ? base : 'record';

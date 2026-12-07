@@ -3,6 +3,8 @@ import { AUTO_CLOSE_DECISION_TYPE, type AnswerProposal, type Decision, type Evid
 import type { AutoCloseMode } from '../policy.js';
 import { hash } from '../text.js';
 import { evDecision, evDoc, evFrame, type ItemCtx } from './context.js';
+import { isSameQuestion } from './question-groups.js';
+import { HUMAN_QUESTION_RULE } from './human.js';
 
 /**
  * A2a (docs/AUTO-CLOSE-A2A-PLAN.md): the answer to a finding's question, found in the item's own sources — its active
@@ -63,7 +65,19 @@ function sourcesOf(c: ItemCtx): Source[] {
   ];
 }
 
+/**
+ * R3: a person's question that an earlier decision already answered — a decision in the item's context whose question
+ * asks the same thing (`isSameQuestion`) — gets that decision as the proposed answer, quoted whole.
+ */
+function earlierDecision(c: ItemCtx, f: Finding & { question: NonNullable<Finding['question']> }): AnswerProposal | undefined {
+  const d = c.decisions.find((x) => x.questionId !== f.question.id && isSameQuestion(f.question.text, x.question));
+  if (!d) return undefined;
+  const quote = decisionText(d);
+  return { id: answerProposalId(f.question.id, `decision:${d.id}`, quote), origin: 'rule', rule: `auto-close:${HUMAN_QUESTION_RULE}`, quote, source: { ...evDecision(d), excerpt: quote } };
+}
+
 function deterministicAnswer(c: ItemCtx, f: Finding & { question: NonNullable<Finding['question']> }): AnswerProposal | undefined {
+  if (f.ruleId === HUMAN_QUESTION_RULE) return earlierDecision(c, f);
   const re = ANSWER_PATTERNS[f.ruleId];
   if (!re) return undefined;
   for (const s of sourcesOf(c)) {
@@ -87,7 +101,7 @@ export interface AiAnswer {
 export function proposeAnswers(c: ItemCtx, a: ItemAnalysis, opts: { mode: AutoCloseMode; suppressed: ReadonlySet<string>; ai?: readonly AiAnswer[] }) {
   for (const f of a.findings) {
     delete f.answer;
-    if (opts.mode === 'off' || f.status !== 'open' || !f.question || c.env.decisionsByQuestion.has(f.question.id)) continue;
+    if (opts.mode === 'off' || f.status !== 'open' || !f.question || f.mergedInto || c.env.decisionsByQuestion.has(f.question.id)) continue;
     const q = f.question;
     const found = deterministicAnswer(c, { ...f, question: q }) ?? opts.ai?.find((x) => x.questionId === q.id)?.proposal;
     if (found && !opts.suppressed.has(found.id)) f.answer = found;

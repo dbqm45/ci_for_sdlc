@@ -7,7 +7,8 @@ import { BUDGET_PREFIX, effectiveAi } from './ai-budget.js';
 import { withRepoDecisions, type Engine } from './engine.js';
 import { actorOf, httpError } from './http.js';
 import { addQuestion, decideWording, mayDecideWording, suggestWording, type WordingAction } from './questions.js';
-import { MUTATION, READ_POST, answerActionBody, checkBody, answerParams, approveBody, atlassianSiteBody, decisionBody, errors, humanQuestionBody, humanQuestionParams, idParams, impactQuery, itemKeyParams, settingsBody, withdrawBody, wordingActionBody } from './schemas.js';
+import { changeQuestionGroup, type GroupAction } from './question-groups.js';
+import { MUTATION, READ_POST, answerActionBody, checkBody, answerParams, approveBody, atlassianSiteBody, decisionBody, errors, humanQuestionBody, humanQuestionParams, idParams, questionGroupBody, questionGroupParams, impactQuery, itemKeyParams, settingsBody, withdrawBody, wordingActionBody } from './schemas.js';
 import { deepMerge, type Settings } from './store.js';
 import type { Workspace } from './workspaces.js';
 
@@ -349,6 +350,16 @@ export async function workspaceRoutes(app: FastifyInstance, { of, connect, check
       await store.audit({ at, kind: 'question_accepted', ...by, summary: `${found.itemKey}: question ${found.id} accepted for refinement` });
       const next = await engine.analyze(`question accepted on ${found.itemKey}`);
       return { question: found, item: next.items.find((i) => i.key === found!.itemKey) };
+    },
+  );
+
+  /** R3: merge or decline a proposed group of questions that ask the same thing, split one off, or undo the merge. */
+  app.post<{ Params: { key: string; groupId: string }; Body: { action: GroupAction; findingId?: string; by?: string } }>(
+    '/items/:key/question-groups/:groupId',
+    { schema: { summary: 'Merge, decline, split or undo a group of questions that ask the same thing', params: questionGroupParams, body: questionGroupBody, response: errors(400, 404, 409, 422), ...MUTATION } },
+    async (req) => {
+      const { store, engine } = of(req);
+      return changeQuestionGroup(store, engine, req.params.key, req.params.groupId, { action: req.body.action, findingId: req.body.findingId }, who(req, req.body));
     },
   );
 

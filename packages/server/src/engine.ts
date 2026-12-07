@@ -197,7 +197,7 @@ export class Engine extends EventEmitter {
     this.emit('status', { running: true, reason });
     try {
       const settings = await this.store.settings();
-      const [context, stored, approvals, previous, humanQuestions] = await Promise.all([this.loadContext(settings), this.store.decisions().then(activeDecisions), this.store.approvals(), this.store.snapshot(), this.store.humanQuestions()]);
+      const [context, stored, approvals, previous, humanQuestions, questionGroups] = await Promise.all([this.loadContext(settings), this.store.decisions().then(activeDecisions), this.store.approvals(), this.store.snapshot(), this.store.humanQuestions(), this.store.questionGroups()]);
       const decisions = withRepoDecisions(stored, context);
 
       const { analyzer, prices } = this.aiAnalyzer(settings);
@@ -215,6 +215,7 @@ export class Engine extends EventEmitter {
         policy: settings.policy,
         suppressedAnswers,
         humanQuestions,
+        questionGroups,
         ai: analyzer
           ? {
               analyzer,

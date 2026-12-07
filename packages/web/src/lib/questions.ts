@@ -1,14 +1,15 @@
-import type { Finding } from '@ci/core';
+import type { Finding, GroupMember } from '@ci/core';
 
 /**
  * R1: questions people asked, as the item page shows them. The newest question comes first, above the rules'
  * findings (their order is kept). Times are stored in UTC (ISO 8601) and shown in the viewer's own time zone; `Intl`
  * applies that zone's daylight saving time for the date in question, so a question asked at 20:35 UTC shows as 21:35
- * in Warsaw in November and 22:35 in July.
+ * in Warsaw in November and 22:35 in July. R3: a question merged into another is listed under that one, not on its own.
  */
 export function orderFindings(list: readonly Finding[]): Finding[] {
-  const asked = list.filter((f) => f.human).sort((a, b) => b.human!.askedAt.localeCompare(a.human!.askedAt));
-  return [...asked, ...list.filter((f) => !f.human)];
+  const standing = list.filter((f) => !f.mergedInto);
+  const asked = standing.filter((f) => f.human).sort((a, b) => b.human!.askedAt.localeCompare(a.human!.askedAt));
+  return [...asked, ...standing.filter((f) => !f.human)];
 }
 
 /** A stored UTC time in the viewer's time zone (or the given one, for tests), date and time. */
@@ -27,4 +28,10 @@ export function askedLine(human: NonNullable<Finding['human']>, timeZone?: strin
 /** R2: the person's own words under a reworded question, so the team always sees what was really asked. */
 export function originalLine(human: NonNullable<Finding['human']>): string | undefined {
   return human.original === undefined ? undefined : `In ${human.author}’s own words: “${human.original}”`;
+}
+
+/** R3: one question of a group, with who asked it (a person, the AI reviewer or the rules). */
+export function memberLine(m: GroupMember): string {
+  const who = m.author ?? (m.origin === 'ai' ? 'the AI reviewer' : 'the rules');
+  return `${who}: “${m.text}”`;
 }

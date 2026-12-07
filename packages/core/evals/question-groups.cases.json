@@ -1,0 +1,23 @@
+[
+  { "id": "expiry-en", "same": true, "a": "What happens when the card expires during the retry?", "b": "card expires during retry - what then?" },
+  { "id": "expiry-engine", "same": true, "a": "What should happen when the payment retry fails because the card expired?", "b": "If the card expired, what does the retry do?" },
+  { "id": "partial-refund", "same": true, "a": "Is a partial refund allowed?", "b": "Can we refund only part of the payment (partial refund)?" },
+  { "id": "currency-receipt", "same": true, "a": "Which currency does the receipt show?", "b": "receipt currency for foreign payments?" },
+  { "id": "timeout-msg", "same": true, "a": "What does the user see when the payment provider times out?", "b": "Payment provider timeout - what message does the user see?" },
+  { "id": "pl-zwrot", "same": true, "a": "Czy zwrot częściowy jest dozwolony?", "b": "zwrot częściowy - da się?" },
+  { "id": "pl-powiadomienia", "same": true, "a": "Kto dostaje powiadomienie o nieudanym eksporcie?", "b": "nieudany eksport: kto dostaje powiadomienie" },
+  { "id": "pl-waluta", "same": true, "a": "Jaka waluta jest na paragonie przy płatności zagranicznej?", "b": "waluta na paragonie dla płatności zagranicznych?" },
+  { "id": "retry-limit", "same": true, "a": "How many payment retries are allowed?", "b": "retry limit for the payment - how many retries?" },
+  { "id": "export-format", "same": true, "a": "Should the export be CSV or XLSX?", "b": "export format: CSV or XLSX?" },
+
+  { "id": "refund-vs-retry", "same": false, "a": "Is a partial refund allowed?", "b": "How many payment retries are allowed?" },
+  { "id": "currency-vs-language", "same": false, "a": "Which currency does the receipt show?", "b": "Which language does the receipt use?" },
+  { "id": "expiry-vs-blocked", "same": false, "a": "What happens when the card expires during the retry?", "b": "What happens when the card is blocked by the bank?" },
+  { "id": "timeout-vs-error", "same": false, "a": "What does the user see when the payment provider times out?", "b": "What does the user see when the payment provider returns HTTP 500?" },
+  { "id": "pl-zwrot-vs-anulowanie", "same": false, "a": "Czy zwrot częściowy jest dozwolony?", "b": "Czy anulowanie zamówienia jest dozwolone po wysyłce?" },
+  { "id": "pl-eksport-vs-import", "same": false, "a": "Kto dostaje powiadomienie o nieudanym eksporcie?", "b": "Kto dostaje powiadomienie o udanym imporcie?" },
+  { "id": "who-vs-when", "same": false, "a": "Who approves a refund above the limit?", "b": "When is a refund above the limit paid out?" },
+  { "id": "csv-vs-schedule", "same": false, "a": "Should the export be CSV or XLSX?", "b": "How often should the export run?" },
+  { "id": "session-vs-timeout", "same": false, "a": "What happens when the session expires on the payment page?", "b": "What happens when the payment page times out?" },
+  { "id": "unrelated", "same": false, "a": "Is dark mode in scope?", "b": "Which currency does the receipt show?" }
+]

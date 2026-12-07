@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { DEFAULT_POLICY, errorMessage, normalizeDecision, summarizeAiCalls, type AiCallRecord, type AiUsageRow, type Approval, type AutoCloseEvent, type HumanQuestion, type Decision, type StoredDecision, type DriftEvent, type IssueType, type PdiEvent, type ProjectContext, type SemanticOutput, type Settings, type Snapshot, type SuiteDecisionCache } from '@ci/core';
+import { DEFAULT_POLICY, errorMessage, normalizeDecision, summarizeAiCalls, type AiCallRecord, type AiUsageRow, type Approval, type AutoCloseEvent, type HumanQuestion, type QuestionGroup, type Decision, type StoredDecision, type DriftEvent, type IssueType, type PdiEvent, type ProjectContext, type SemanticOutput, type Settings, type Snapshot, type SuiteDecisionCache } from '@ci/core';
 import { FileBackend, type Backend } from './backend.js';
 import type { Principal } from './http.js';
 import { pruneToSchema, settingsBody } from './schemas.js';
@@ -274,6 +274,13 @@ export class Store {
   }
   updateHumanQuestions(fn: (all: HumanQuestion[]) => HumanQuestion[] | void) {
     return this.update('questions.json', [], listOf<HumanQuestion>(), fn, true);
+  }
+  /** R3: question groups people merged, declined or took apart (sealed like the questions). */
+  questionGroups() {
+    return this.readJson('question-groups.json', [], listOf<QuestionGroup>());
+  }
+  updateQuestionGroups(fn: (all: QuestionGroup[]) => QuestionGroup[] | void) {
+    return this.update('question-groups.json', [], listOf<QuestionGroup>(), fn, true);
   }
   snapshot() {
     return this.readJson('snapshot.json', null, recordOrNull<Snapshot>());

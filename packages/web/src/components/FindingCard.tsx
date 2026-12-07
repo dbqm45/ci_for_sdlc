@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import type { Decision, Finding, Question } from '@ci/core';
+import type { Decision, Finding, GroupProposal, Question } from '@ci/core';
 import { api, currentUser, errMsg } from '../api';
 import { AUTO_CLOSE, pdiDecisionLabel } from '../lib/autoClose';
-import { askedLine, localDateTime, originalLine } from '../lib/questions';
+import { askedLine, localDateTime, memberLine, originalLine } from '../lib/questions';
 import { CATEGORY_LABELS, Chevron, DIMENSION_LABELS, QuestionMark, SeverityBadge, Source, StatusIcon } from './ui';
 
 /** Finding → Explanation → Evidence → Question → Decision */
@@ -55,6 +55,7 @@ export function FindingCard({ finding, decision, onChanged }: { finding: Finding
         </div>
       )}
       {finding.needsConfirmation && finding.question && <ConfirmButton finding={finding} onChanged={onChanged} />}
+      {finding.group && <GroupBox finding={finding} onChanged={onChanged} />}
       {finding.human?.suggestion !== undefined && finding.status === 'open' && <WordingBox finding={finding} onChanged={onChanged} />}
       {finding.human && !finding.human.accepted && finding.status === 'open' && <AcceptQuestionButton finding={finding} onChanged={onChanged} />}
       {finding.resolution && (
@@ -145,6 +146,84 @@ function AnswerBox({ finding, onChanged }: { finding: Finding; onChanged: () => 
           Reject
         </button>
       </div>
+      {err && <div className="banner bad">{err}</div>}
+    </div>
+  );
+}
+
+/** Runs one change of a question group and reports a refusal beside the buttons. */
+function useGroupAction(itemKey: string, groupId: string, onChanged: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const act = async (action: 'merge' | 'reject' | 'split' | 'undo', findingId?: string) => {
+    setBusy(true);
+    setErr(undefined);
+    try {
+      await api.questionGroup(itemKey, groupId, action, findingId, currentUser());
+      onChanged();
+    } catch (e) {
+      setErr(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, err, act };
+}
+
+/** R3: questions that look like the same question; a person merges them or says they are not the same. */
+export function GroupProposalBox({ itemKey, proposal, onChanged }: { itemKey: string; proposal: GroupProposal; onChanged: () => void }) {
+  const { busy, err, act } = useGroupAction(itemKey, proposal.id, onChanged);
+  return (
+    <div className="answer-found" role="group" aria-label="Questions that may be the same">
+      <div className="row wrap" style={{ gap: 8 }}>
+        <span className="badge accent">Same question?</span>
+        <span>{proposal.members.length} questions may ask the same thing. {proposal.reason}</span>
+      </div>
+      <ul className="small">
+        {proposal.members.map((m) => (
+          <li key={m.findingId}>
+            {memberLine(m)}
+            {m.findingId === proposal.primary && <span className="muted"> — stands for the group</span>}
+          </li>
+        ))}
+      </ul>
+      <div className="row wrap decision-actions">
+        <button className="btn accent-outline sm" disabled={busy} onClick={() => act('merge')} title="One question stays; the others are listed under it with their authors and closed with it">
+          Merge
+        </button>
+        <button className="btn ghost sm" disabled={busy} onClick={() => act('reject')} title="They stay apart and are not proposed again">
+          Not the same
+        </button>
+      </div>
+      {err && <div className="banner bad">{err}</div>}
+    </div>
+  );
+}
+
+/** R3: the questions merged into this one, each with its own words and author; split one off or undo the merge. */
+function GroupBox({ finding, onChanged }: { finding: Finding; onChanged: () => void }) {
+  const g = finding.group!;
+  const { busy, err, act } = useGroupAction(finding.itemKey, g.id, onChanged);
+  return (
+    <div className="evidence" role="group" aria-label="Merged questions">
+      <div className="small muted">
+        Merged by {g.mergedBy}: {g.members.length} questions asking the same thing. {g.reason}
+      </div>
+      <ul className="small">
+        {g.members.map((m) => (
+          <li key={m.findingId}>
+            {memberLine(m)}{' '}
+            {m.findingId !== finding.id && (
+              <button className="btn ghost sm" disabled={busy} onClick={() => act('split', m.findingId)} title="This one is a different question: list it on its own again">
+                Split off
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <button className="btn ghost sm" disabled={busy} onClick={() => act('undo')}>
+        Undo merge
+      </button>
       {err && <div className="banner bad">{err}</div>}
     </div>
   );
