@@ -106,8 +106,16 @@ Każdy krok osobnym PR, z testami przed kodem, jak dotychczas.
   czasu sesji” — zostawione jako zmierzona granica metody. Poza zakresem: łączenie i odpowiedzi przez AI dla pytań
   ludzi — dodanie ich do wejścia recenzenta zmieniłoby klucz pamięci podręcznej AI i w trybie `on_demand` gubiło
   zapamiętane ustalenia AI.)*
-- [ ] **R4 — stany i ważność.** Dochodzi „odłożone” z terminem powrotu (obok decyzji, akceptacji ryzyka i „nie
+- [x] **R4 — stany i ważność.** Dochodzi „odłożone” z terminem powrotu (obok decyzji, akceptacji ryzyka i „nie
   dotyczy”) oraz „to też moje pytanie” jako licznik osób, nie ranking.
+  *(Zrobione 2026-12-07: odłożenie to decyzja `effect: defer` z datą `revisitOn` (RRRR-MM-DD, późniejsza niż dzień
+  decyzji); do tej daty pytanie ma stan `deferred` i nie liczy się do gotowości, od tej daty jest znów otwarte, liczy
+  się i nosi znacznik „wróciło z odłożenia”; odpowiedź na nie nie wymaga wtedy powodu zmiany. Do pdi idzie jako
+  `finding.defer` (`kind: triage`), bez zmiany kontraktu. Odłożenie nigdy nie jest proponowane jako odpowiedź (A2a)
+  i nie da się go zapisać w `decisions.md` w repo, bo potrzebuje daty z formularza. „To też moje pytanie”:
+  `POST /api/items/:key/findings/:findingId/me-too` z `mine: true|false`, jedno na osobę, w audycie; pytający nie
+  może, a w połączonej grupie (R3) pytanie wiodące zbiera autorów i osoby ze wszystkich pytań grupy. Strona pokazuje
+  liczbę i nazwiska; nic nie jest po niej sortowane.)*
 
 ### Druga część — po potwierdzeniu hipotezy
 

@@ -13,6 +13,7 @@ import type {
 } from '../model.js';
 import { dimensionsFor } from '../model.js';
 import { hash } from '../text.js';
+import { isReturned } from '../decisions.js';
 import { docId } from '../graph.js';
 import { workItemsUnder } from '../hierarchy.js';
 import { aiFindingsAction, driftReactionOf, type SeverityAction } from '../policy.js';
@@ -96,7 +97,13 @@ export function applyDecisions(env: AnalysisEnv, a: ItemAnalysis) {
       f.confirmation = { decisionId: dec.id, by: dec.decidedBy, at: dec.decidedAt };
       continue;
     }
-    f.status = dec.effect === 'resolve' ? 'resolved' : dec.effect === 'accept_risk' ? 'accepted_risk' : 'dismissed';
+    if (dec.effect === 'defer') {
+      // R4: put off until the return date; on that day it is open again (and counts again), the deferral shown.
+      const returned = isReturned(dec, env.now);
+      f.deferred = { until: dec.revisitOn ?? '', by: dec.decidedBy, decisionId: dec.id, returned };
+      if (returned) continue;
+    }
+    f.status = dec.effect === 'resolve' ? 'resolved' : dec.effect === 'accept_risk' ? 'accepted_risk' : dec.effect === 'defer' ? 'deferred' : 'dismissed';
     f.resolution = { decisionId: dec.id, summary: `${dec.answer}${dec.note ? ` — ${dec.note}` : ''}` };
   }
 }

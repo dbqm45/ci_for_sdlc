@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Finding, GroupProposal, ItemAnalysis, QuestionGroup } from '../model.js';
+import type { Finding, GroupProposal, ItemAnalysis, MeToo, QuestionGroup } from '../model.js';
 
 /**
  * R3 (docs/REFINEMENT-PLAN.md): questions of one work item that ask the same thing — people's questions and the
@@ -90,6 +90,18 @@ export function choosePrimary(findings: readonly Finding[]): Finding {
 }
 
 /**
+ * R4: who else said "this is my question too", per finding, in the order they said it; the asking person is left out.
+ * A count of people, never a ranking: nothing is sorted by it.
+ */
+export function applyMeToo(a: ItemAnalysis, meToo: readonly MeToo[]) {
+  for (const f of a.findings) {
+    delete f.alsoAsked;
+    const names = [...new Set(meToo.filter((m) => m.itemKey === a.key && m.findingId === f.id).map((m) => m.by))].filter((n) => n !== f.human?.author);
+    if (names.length) f.alsoAsked = names;
+  }
+}
+
+/**
  * The item's merged groups on its findings: every other member points to the primary (`mergedInto`) and takes its
  * outcome once the primary's question is decided; the primary lists the members with their own words and authors.
  * A group with fewer than two findings left (a finding disappeared) is ignored.
@@ -116,6 +128,9 @@ export function applyGroups(a: ItemAnalysis, groups: readonly QuestionGroup[]) {
         ...(f.human && { author: f.human.author }),
       })),
     };
+    // R4: everyone who asked a merged question, or said it was theirs too, now stands behind the primary.
+    const people = [...new Set(members.flatMap((f) => [...(f.human ? [f.human.author] : []), ...(f.alsoAsked ?? [])]))].filter((n) => n !== primary.human?.author);
+    if (people.length) primary.alsoAsked = people;
     for (const f of members) {
       if (f === primary) continue;
       f.mergedInto = primary.id;

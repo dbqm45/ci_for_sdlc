@@ -491,7 +491,8 @@ export interface Question {
   topic: string;
 }
 
-export type FindingStatus = 'open' | 'resolved' | 'accepted_risk' | 'dismissed';
+/** `deferred` (R4): a person put the question off until a return date; on that date it is open again. */
+export type FindingStatus = 'open' | 'resolved' | 'accepted_risk' | 'dismissed' | 'deferred';
 
 export interface Finding {
   /** Stable id (rule + item + discriminator). */
@@ -530,6 +531,13 @@ export interface Finding {
   confirmation?: { decisionId: string; by: string; at: string };
   /** A2a: the answer to the finding's question found in one of the item's sources, with a verbatim quote. */
   answer?: AnswerProposal;
+  /** R4: put off until `until` (a date) by a decision; `returned` once that date came and the question is open again. */
+  deferred?: { until: string; by: string; decisionId: string; returned: boolean };
+  /**
+   * R4: other people who said "this is my question too" — a count of people, never a ranking. On a group's primary it
+   * also holds the merged questions' authors and their supporters. The asking person is not repeated here.
+   */
+  alsoAsked?: string[];
   /** R3: merged into another finding's question (its id): decided with it and not counted on its own. */
   mergedInto?: string;
   /** R3: this finding's question stands for a merged group; every member with its own words and author. */
@@ -552,6 +560,14 @@ export interface GroupProposal {
   /** The finding that would stand for the group (`choosePrimary`). */
   primary: string;
   reason: string;
+}
+
+/** R4: a person says an open question on an item is theirs too (one entry per person and question). */
+export interface MeToo {
+  readonly itemKey: string;
+  readonly findingId: string;
+  readonly by: string;
+  readonly at: string;
 }
 
 /**
@@ -648,6 +664,8 @@ interface DecisionBase {
   readonly supersedes?: string;
   /** Why the previous version was changed (required when superseding an active decision). */
   readonly changeReason?: string;
+  /** R4: with `effect: 'defer'`, the date (YYYY-MM-DD) the question comes back open. */
+  readonly revisitOn?: string;
   /** pdi contract 0.5.0: the decision type, e.g. `finding.auto_close` (A2a). */
   readonly decisionType?: string;
   /** Who drafted the answer: an AI proposal accepted or edited by a person, or a person alone. */
@@ -697,7 +715,7 @@ export type StoredDecision = Omit<DecisionBase, 'version'> & {
   withdrawReason?: string;
 };
 
-export const DECISION_EFFECTS = ['resolve', 'accept_risk', 'dismiss', 'confirm'] as const;
+export const DECISION_EFFECTS = ['resolve', 'accept_risk', 'dismiss', 'defer', 'confirm'] as const;
 export type DecisionEffect = (typeof DECISION_EFFECTS)[number];
 
 export type DecisionStatus = 'active' | 'superseded' | 'withdrawn';

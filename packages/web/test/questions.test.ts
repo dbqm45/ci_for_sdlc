@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '@ci/core';
-import { askedLine, localDateTime, memberLine, orderFindings } from '../src/lib/questions';
+import { askedLine, deferredLine, localDateTime, memberLine, orderFindings, peopleLine, tomorrow } from '../src/lib/questions';
 
 // R1: questions people asked on the item page — newest first, times in the viewer's time zone.
 
@@ -51,5 +51,19 @@ describe('reworded question (R2)', () => {
     expect(memberLine({ findingId: 'a', text: 'Card expires?', origin: 'human', author: 'Ola' })).toBe('Ola: “Card expires?”');
     expect(memberLine({ findingId: 'b', text: 'What if retry fails?', origin: 'rule' })).toBe('the rules: “What if retry fails?”');
     expect(memberLine({ findingId: 'c', text: 'Is X allowed?', origin: 'ai' })).toBe('the AI reviewer: “Is X allowed?”');
+  });
+
+  it('QST-08: a deferral says until when; back from it, that it counts again', () => {
+    expect(deferredLine({ until: '2026-12-14', by: 'Ann', decisionId: 'd', returned: false })).toBe('Deferred by Ann until 2026-12-14; it comes back open on that day.');
+    expect(deferredLine({ until: '2026-12-14', by: 'Ann', decisionId: 'd', returned: true })).toMatch(/^Back from deferral: Ann put it off until 2026-12-14/);
+    expect(tomorrow(new Date(2026, 11, 31, 23, 30))).toBe('2027-01-01');
+  });
+
+  it('QST-09: the people behind a question are counted with the asker, nothing without supporters', () => {
+    const human = { author: 'Ola', askedAt: '2026-11-22T09:00:00Z', accepted: false };
+    expect(peopleLine({ human })).toBeUndefined();
+    expect(peopleLine({ human, alsoAsked: ['Ann', 'Piotr'] })).toBe('3 people ask this: Ola, Ann, Piotr');
+    expect(peopleLine({ alsoAsked: ['Ann'] })).toBe('1 person says this is their question too: Ann');
+    expect(peopleLine({ alsoAsked: ['Ann', 'Zoe'] })).toBe('2 people say this is their question too: Ann, Zoe');
   });
 });

@@ -5,7 +5,7 @@ import { hash } from './text.js';
 export class DecisionError extends Error {
   readonly statusCode = 400;
   constructor(
-    readonly code: 'change_reason_required',
+    readonly code: 'change_reason_required' | 'revisit_date_required',
     message: string,
   ) {
     super(message);
@@ -46,7 +46,11 @@ export function recordDecision(all: readonly StoredDecision[], input: NewDecisio
   const latest = chain[0];
   const active = chain.find((d): d is ActiveDecision => d.status === 'active');
   const changeReason = input.changeReason?.trim() || undefined;
-  if (active && active.effect !== 'confirm' && !changeReason)
+  if (input.effect === 'defer' && !(input.revisitOn && isFutureDay(input.revisitOn, input.decidedAt)))
+    throw new DecisionError('revisit_date_required', 'Deferring a question needs a return date (YYYY-MM-DD) after today.');
+  if (input.effect !== 'defer' && input.revisitOn) throw new DecisionError('revisit_date_required', 'Only a deferral has a return date.');
+  // A deferral whose date came is open again: answering it is not a change of mind.
+  if (active && active.effect !== 'confirm' && !isReturned(active, input.decidedAt) && !changeReason)
     throw new DecisionError('change_reason_required', `Question already has an active decision ("${active.answer}"). A reason is required to change it.`);
   const version = (latest?.version ?? 0) + 1;
   const decision: ActiveDecision = {
@@ -61,6 +65,12 @@ export function recordDecision(all: readonly StoredDecision[], input: NewDecisio
   const next = list.map((d) => (d === active ? superseded(d) : d));
   return { all: [...next, decision], decision };
 }
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const isFutureDay = (day: string, at: string) => DAY.test(day) && !Number.isNaN(Date.parse(`${day}T00:00:00Z`)) && day > at.slice(0, 10);
+
+/** R4: a deferral whose return date has come (on `at`, an ISO time): its question is open again. */
+export const isReturned = (d: Pick<Decision, 'effect' | 'revisitOn'>, at: string) => d.effect === 'defer' && !!d.revisitOn && d.revisitOn <= at.slice(0, 10);
 
 /** Withdraws an active decision; the record stays for history. */
 export function withdrawDecision(all: readonly StoredDecision[], id: string, by: string, at: string, reason?: string): { all: Decision[]; decision?: WithdrawnDecision } {

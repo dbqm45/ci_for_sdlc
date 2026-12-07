@@ -18,7 +18,7 @@ kolejne wersje tej samej decyzji po kluczu pochodzenia.
    znaleziska, gdy `CI_PUBLIC_URL` jest https. Wszystkie decyzje o jednym znalezisku to wersje jednej decyzji w pdi:
    kolejna zastępuje poprzednią (pdi §8: klucz app + scope + local_id).
 2. **Typy decyzji człowieka** (`decision_type`): `finding.resolve` (rozstrzygnięcie pytania, `kind: product`),
-   `finding.accept_risk`, `finding.dismiss`, `finding.confirm` (`kind: triage`), `finding.withdraw` (wycofanie).
+   `finding.accept_risk`, `finding.dismiss`, `finding.defer` (R4, z datą powrotu w treści), `finding.confirm` (`kind: triage`), `finding.withdraw` (wycofanie).
    `statement` opisuje decyzję jednym zdaniem z pytaniem i odpowiedzią; `why` to powód zmiany albo notatka.
    `drafted_by: human` (albo `ai` z `draft_edited`, gdy decyzja ma szkic AI), `evidence` z dowodów decyzji, `change`
    z etykiety `change:` historyjki, jak w A2b.

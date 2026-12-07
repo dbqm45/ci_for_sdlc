@@ -8,7 +8,8 @@ import { withRepoDecisions, type Engine } from './engine.js';
 import { actorOf, httpError } from './http.js';
 import { addQuestion, decideWording, mayDecideWording, suggestWording, type WordingAction } from './questions.js';
 import { changeQuestionGroup, type GroupAction } from './question-groups.js';
-import { MUTATION, READ_POST, answerActionBody, checkBody, answerParams, approveBody, atlassianSiteBody, decisionBody, errors, humanQuestionBody, humanQuestionParams, idParams, questionGroupBody, questionGroupParams, impactQuery, itemKeyParams, settingsBody, withdrawBody, wordingActionBody } from './schemas.js';
+import { setMeToo } from './me-too.js';
+import { MUTATION, READ_POST, answerActionBody, checkBody, answerParams, approveBody, atlassianSiteBody, decisionBody, errors, humanQuestionBody, humanQuestionParams, idParams, meTooBody, meTooParams, questionGroupBody, questionGroupParams, impactQuery, itemKeyParams, settingsBody, withdrawBody, wordingActionBody } from './schemas.js';
 import { deepMerge, type Settings } from './store.js';
 import type { Workspace } from './workspaces.js';
 
@@ -265,6 +266,7 @@ export async function workspaceRoutes(app: FastifyInstance, { of, connect, check
     effect?: DecisionEffect;
     reason?: string;
     changeReason?: string;
+    revisitOn?: string;
   }
   app.get('/decisions', async (req) => {
     const { store } = of(req);
@@ -288,6 +290,7 @@ export async function workspaceRoutes(app: FastifyInstance, { of, connect, check
       decidedAt: new Date().toISOString(),
       effect: b.effect ?? 'resolve',
       changeReason: (b.reason ?? b.changeReason)?.trim(),
+      ...(b.revisitOn && { revisitOn: b.revisitOn }),
     };
     let decision!: ActiveDecision;
     await store.updateDecisions((all) => {
@@ -296,7 +299,7 @@ export async function workspaceRoutes(app: FastifyInstance, { of, connect, check
       return r.all;
     });
     const change = decision.supersedes && decision.changeReason ? ` [v${decision.version}, replaces previous answer: ${decision.changeReason}]` : decision.version > 1 ? ` [v${decision.version}]` : '';
-    await store.audit({ at: decision.decidedAt, kind: 'decision', ...by, summary: `${decision.itemKey}: "${decision.question}" → ${decision.answer} (${decision.effect})${change}` });
+    await store.audit({ at: decision.decidedAt, kind: 'decision', ...by, summary: `${decision.itemKey}: "${decision.question}" → ${decision.answer} (${decision.effect}${decision.revisitOn ? ` until ${decision.revisitOn}` : ''})${change}` });
     await decisionSink?.(decision);
     const result = await engine.analyze(`decision on ${decision.itemKey}`);
     return { decision, item: result.items.find((i) => i.key === decision.itemKey) };
@@ -360,6 +363,16 @@ export async function workspaceRoutes(app: FastifyInstance, { of, connect, check
     async (req) => {
       const { store, engine } = of(req);
       return changeQuestionGroup(store, engine, req.params.key, req.params.groupId, { action: req.body.action, findingId: req.body.findingId }, who(req, req.body));
+    },
+  );
+
+  /** R4: "this is my question too" on an open question (`mine: true`), or taking it back (`mine: false`). */
+  app.post<{ Params: { key: string; findingId: string }; Body: { mine: boolean; by?: string } }>(
+    '/items/:key/findings/:findingId/me-too',
+    { schema: { summary: 'Say an open question is yours too, or take it back', params: meTooParams, body: meTooBody, response: errors(404, 409, 422), ...MUTATION } },
+    async (req) => {
+      const { store, engine } = of(req);
+      return setMeToo(store, engine, req.params.key, req.params.findingId, req.body.mine, who(req, req.body));
     },
   );
 

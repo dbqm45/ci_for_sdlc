@@ -279,10 +279,11 @@ export function decisionRecordedEvent(i: DecisionRecordedInput, at: string): Pdi
 
 // ---------------------------------------------------------------------------- D5: every decision to the suite index
 
-const HUMAN_DECISION: Record<DecisionEffect, { type: string; kind: 'product' | 'triage'; says: (q: string, a: string) => string }> = {
+const HUMAN_DECISION: Record<DecisionEffect, { type: string; kind: 'product' | 'triage'; says: (q: string, a: string, d: Decision) => string }> = {
   resolve: { type: 'finding.resolve', kind: 'product', says: (q, a) => `Answered "${q}": ${a}` },
   accept_risk: { type: 'finding.accept_risk', kind: 'triage', says: (q, a) => `Accepted the risk in "${q}": ${a}` },
   dismiss: { type: 'finding.dismiss', kind: 'triage', says: (q, a) => `Dismissed "${q}": ${a}` },
+  defer: { type: 'finding.defer', kind: 'triage', says: (q, a, d) => `Deferred "${q}" until ${d.revisitOn ?? 'later'}: ${a}` },
   confirm: { type: 'finding.confirm', kind: 'triage', says: (q, a) => `Confirmed the finding "${q}": ${a}` },
 };
 
@@ -306,7 +307,7 @@ export function humanDecisionEvent(d: Decision, o: HumanDecisionOptions = {}): P
   const at = isoSeconds(withdrawn ? d.withdrawnAt : d.decidedAt);
   const question = d.question.trim() || d.findingId;
   const kind = withdrawn ? { type: 'finding.withdraw', kind: 'triage' as const } : HUMAN_DECISION[d.effect];
-  const statement = withdrawn ? `Withdrew the decision on "${question}" (was: ${d.answer})` : HUMAN_DECISION[d.effect].says(question, d.answer);
+  const statement = withdrawn ? `Withdrew the decision on "${question}" (was: ${d.answer})` : HUMAN_DECISION[d.effect].says(question, d.answer, d);
   const why = (withdrawn ? d.withdrawReason : d.changeReason?.trim() || d.note)?.trim();
   const url = findingUrl(o.publicUrl, o.workspace, d.itemKey, d.findingId);
   const ws = inWorkspace(o.workspace) ? `${o.workspace}/` : '';

@@ -229,7 +229,7 @@ copies a data directory in). `Store` owns shapes, encryption and the write queue
 
 `CI_DATA_DIR` (default `.ci-data/`; one directory per workspace, see above): `settings.json`, `decisions.json`, `approvals.json`, `snapshot.json`,
 `drift.json`, `history.json`, `ai-cache.json`, `audit.jsonl`, `demo-context.json`, `auto-close.json`, `questions.json` (R1–R2),
-`question-groups.json` (R3). Context-bearing files are
+`question-groups.json` (R3), `me-too.json` (R4). Context-bearing files are
 encrypted with AES-256-GCM when *Encrypt stored context* is on and `CI_ENCRYPTION_KEY` is set.
 
 The store is fail-closed: a missing file means "empty", but a file that exists and cannot be read, parsed or
