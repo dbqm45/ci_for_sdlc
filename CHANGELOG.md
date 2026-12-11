@@ -4,6 +4,12 @@ Wszystkie istotne zmiany w aplikacji. Format według [Keep a Changelog](https://
 wersje według [Semantic Versioning](https://semver.org/lang/pl/). Najnowsza wersja jest na górze. Jak powstaje nowy
 wpis, opisuje [`docs/RELEASING.md`](docs/RELEASING.md).
 
+## [0.1.86] - 2026-12-11
+
+### Nowe
+
+- **web:** add the suite's app switcher menu (#176)
+
 ## [0.1.85] - 2026-12-07
 
 ### Nowe
