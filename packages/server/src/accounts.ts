@@ -77,6 +77,8 @@ export interface Account {
   orgId: string;
   /** An operator of the installation (CI_OPERATOR_EMAILS): may open organizations. */
   operator: boolean;
+  /** The person's id in the suite's identity service, for a person who logged in through the suite (the app switcher). */
+  suiteSub?: string;
 }
 
 export interface Member {
@@ -430,7 +432,7 @@ export class Accounts {
       s.lastSeenAt = new Date(now).toISOString();
       await this.serial(() => this.backend.write('sessions.json', this.sessions));
     }
-    return { userId: user.id, name: user.name, email: user.email, role: membership.role, orgId: membership.orgId, operator: this.isOperator(user) };
+    return { userId: user.id, name: user.name, email: user.email, role: membership.role, orgId: membership.orgId, operator: this.isOperator(user), ...(user.provider === 'suite' && { suiteSub: user.subject }) };
   }
 
   private isOperatorEmail(email: string) {

@@ -39,6 +39,7 @@ import { Survey } from './pages/Survey';
 import { LocalBar, LocalLogin, LocalMailbox } from './pages/LocalBeta';
 import { betaNow, localPage } from './lib/localBeta';
 import { betaBlockReason, betaLabel, sampleDataNotice, surveyDueText } from './lib/beta';
+import { SuiteSwitcher } from './components/SuiteSwitcher';
 
 type Analysis = AnalysisResult & { running?: boolean; lastReason?: string };
 
@@ -509,6 +510,7 @@ export function App() {
                 Quorum
               </div>
               <div className="grow" />
+              <SuiteSwitcher enabled={me?.mode === 'accounts' && !!me.user} />
               <AccountMenu navigate={navigate} me={me} />
             </div>
             {analysis && (
@@ -548,6 +550,7 @@ export function App() {
             <button className="btn primary" onClick={runAnalysis} disabled={running || !!analyzeBlocked} title={analyzeBlocked}>
               {running ? <Spinner /> : <RefreshIcon size={16} />} Analyze now
             </button>
+            <SuiteSwitcher enabled={me?.mode === 'accounts' && !!me.user} />
             <AccountMenu navigate={navigate} me={me} />
           </header>
           {me?.local && (

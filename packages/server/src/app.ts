@@ -20,6 +20,7 @@ import { CALLBACK_PATH, ConnectError, STATE_COOKIE, connectConfigFromEnv, cookie
 import type { Engine } from './engine.js';
 import { PdiLink, pdiSignatureProblem, type PdiOptions } from './pdi.js';
 import { SuiteDecisions, type SuiteDecisionsOptions } from './suite-decisions.js';
+import { SuiteApps } from './suite-apps.js';
 import { addQuestion, parseChannelQuestion, suggestWording, type ChannelsOptions } from './questions.js';
 import { ORGANIZATION_PATTERN, SUITE_CONNECTIONS_PATH, SUITE_CONNECTIONS_PER_MINUTE, contractTime, placesOf, readWorkspaceSources, suiteAppId, suiteConnectionsSecret, suiteSignatureProblem, summarizeConnections, toolsUsed, type ConnectionsSummary } from './suite-connections.js';
 import { actorOf, guardConfigFromEnv, httpError, notFound, registerGuards, registerProblemHandler, type GuardConfig } from './http.js';
@@ -65,6 +66,8 @@ export interface AppOptions {
   operatorEmails?: string[];
   /** Login through the suite's identity service beside Atlassian (docs/SUITE-LOGIN-PLAN.md); defaults to CI_SUITE_*. */
   suite?: SuiteLoginConfig;
+  /** The suite's app switcher (di-contract 0.38.0): the applications list; defaults to one made from `suite`. */
+  suiteApps?: SuiteApps;
   /** Who gets the monitoring alerts (T6); defaults to CI_ALERT_EMAILS, else CI_OPERATOR_EMAILS. */
   alertEmails?: string[];
   /** The platform's AI and its limits (T4); defaults to CI_AI_PROVIDER and friends; `false` = none. */
@@ -228,6 +231,8 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   // The connections summary for the suite console (below); a secret that is too short stops the start.
   const suiteConnectionsKey = suiteConnectionsSecret(opts.suiteConnections ? { CI_SUITE_CONNECTIONS_SECRET: opts.suiteConnections.secret } : process.env);
   const suiteLogin = accounts.enabled && suiteCfg ? new SuiteLogin(suiteCfg, connect.publicUrl) : undefined;
+  // The app switcher's list (src/suite-apps.ts), only for people who log in through the suite.
+  const suiteApps = suiteLogin ? (opts.suiteApps ?? new SuiteApps(suiteCfg!, { log: (reason) => app.log.warn(`The suite applications list is unavailable: ${reason}`) })) : undefined;
 
   // The closed beta's applications and enrollments, beside the accounts (docs/BETA-ENROLLMENT-PLAN.md).
   const beta = new BetaEnrollments(storage.backend('_platform'), {
@@ -575,6 +580,18 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       else if (e.cause instanceof Error) req.log.warn(`Suite login refused: ${e.cause.message}`);
       return reply.redirect(`/?login_error=${encodeURIComponent(e instanceof ConnectError ? e.message : 'The login failed. Details are in the server log.')}`);
     }
+  });
+
+  // The suite's app switcher (di-contract 0.38.0, web components/SuiteSwitcher.tsx): for a person who logged in through
+  // the suite, the applications of the installation's suite organization (CI_SUITE_ORGANIZATION) from the identity
+  // service. Anyone else, or the identity service unavailable: `{ apps: null }`, and the page shows no menu.
+  app.get('/api/suite/apps', { schema: { summary: 'The suite applications of the logged-in person, for the app switcher' } }, async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const a = req.account; // the guard already refused a stranger; a token holder is no suite person
+    if (!a || !suiteApps || !suiteCfg || !a.suiteSub || a.orgId !== accounts.homeOrgId) return { apps: null };
+    const list = await suiteApps.forPerson(suiteCfg.organization, a.suiteSub);
+    if (!list) return { apps: null };
+    return { organization: list.organization, current: suiteCfg.clientId, apps: list.applications };
   });
 
   app.get('/api/auth/me', { schema: { summary: 'The auth mode and the logged-in person with their organization, if any' } }, async (req) => {

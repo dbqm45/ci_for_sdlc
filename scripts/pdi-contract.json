@@ -118,6 +118,13 @@
         "connections-summary.schema.json": "packages/server/test/fixtures/di-contract/0.34.0/connections-summary.schema.json",
         "examples/connections-summary.json": "packages/server/test/fixtures/di-contract/0.34.0/connections-summary.json"
       }
+    },
+    {
+      "version": "0.38.0",
+      "files": {
+        "applications.schema.json": "packages/server/test/fixtures/di-contract/0.38.0/applications.schema.json",
+        "examples/applications.json": "packages/server/test/fixtures/di-contract/0.38.0/applications.json"
+      }
     }
   ]
 }

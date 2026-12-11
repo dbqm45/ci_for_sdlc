@@ -4765,6 +4765,16 @@
         }
       }
     },
+    "/api/suite/apps": {
+      "get": {
+        "summary": "The suite applications of the logged-in person, for the app switcher",
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/auth/me": {
       "get": {
         "summary": "The auth mode and the logged-in person with their organization, if any",

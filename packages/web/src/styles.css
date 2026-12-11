@@ -400,6 +400,39 @@ code,
 }
 
 /* ---------- account menu ---------- */
+.suite-apps {
+  flex: none;
+}
+/* The suite's app switcher (components/SuiteSwitcher.tsx): the button is Quorum's, the popover the suite's (its tokens
+   scoped to .dis-switcher), always light, in the suite's type. */
+.suite-apps-button {
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.suite-apps-button:hover,
+.suite-apps-menu[open] > .suite-apps-button {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.suite-apps-button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.suite-apps .dis-switcher {
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  text-align: left;
+}
+
 .avatar-btn {
   width: var(--avatar-size);
   height: var(--avatar-size);
