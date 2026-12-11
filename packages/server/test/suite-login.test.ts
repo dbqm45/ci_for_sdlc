@@ -1,7 +1,8 @@
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SUITE_CALLBACK_PATH, SUITE_LOGIN_COOKIE, suiteClaims, type SuiteLoginConfig } from '../src/suite-login.js';
-import { cookieNamed, loginError, removeDir, startAccounts, tempDir, type App } from './accounts-helpers.js';
+import type { SuiteApps } from '../src/suite-apps.js';
+import { ADA, cookieNamed, fakeAtlassian, login, loginError, removeDir, startAccounts, tempDir, type App } from './accounts-helpers.js';
 
 // Login through the suite's identity service (docs/SUITE-LOGIN-PLAN.md) against a fake OpenID provider: discovery,
 // JWKS and a token endpoint that checks PKCE and issues an RS256 ID token with the claims the test chooses. The claims
@@ -278,5 +279,40 @@ describe('login through the suite identity service', () => {
     expect(suiteClaims({ organization: { acme: { resource_access: [] } }, resource_access: 'admin' }, cfg)).toEqual({ organizations: ['acme'], roles: [] });
     expect(suiteClaims({ organization: 42 }, cfg)).toEqual({ organizations: [], roles: [] });
     expect(suiteClaims(JSON.parse('{"organization":{"__proto__":{"resource_access":{"di-definition":{"roles":["admin"]}}}}}'), cfg).roles).toEqual([]);
+  });
+
+  it('SL-12: the app switcher lists the suite organization\'s applications for a suite person, nothing for anyone else', async () => {
+    const fake = fakeSuite();
+    const asked: [string, string][] = [];
+    let answer: Awaited<ReturnType<SuiteApps['forPerson']>> = {
+      organization: 'acme',
+      applications: [
+        { app: 'di-admin', name: 'Admin Console', url: 'https://id.example.com/admin', access: true },
+        { app: 'di-definition', name: 'DI Definition', url: 'https://definition.example.com', access: true },
+      ],
+    };
+    const suiteApps = { forPerson: async (o: string, s: string) => (asked.push([o, s]), answer) } as unknown as SuiteApps;
+    running = await startAccounts(dir, { suite, suiteApps });
+    expect((await running.app.inject({ method: 'GET', url: '/api/suite/apps' })).statusCode).toBe(401);
+    fake.state.claims = person(['admin'], ['acme'], 'f1d2c3b4-0000-4000-8000-0000000000c1');
+    const { session } = await suiteLogin(running.app, fake);
+    const res = await running.app.inject({ method: 'GET', url: '/api/suite/apps', headers: { cookie: session! } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.json()).toEqual({ organization: 'acme', current: 'di-definition', apps: answer!.applications });
+    expect(asked).toEqual([['acme', 'f1d2c3b4-0000-4000-8000-0000000000c1']]);
+    answer = null;
+    expect((await running.app.inject({ method: 'GET', url: '/api/suite/apps', headers: { cookie: session! } })).json()).toEqual({ apps: null });
+  });
+
+  it('SL-13: a person who logged in with Atlassian gets no menu, and the identity service is not asked', async () => {
+    fakeAtlassian();
+    let asked = 0;
+    const suiteApps = { forPerson: async () => (asked++, null) } as unknown as SuiteApps;
+    running = await startAccounts(dir, { suite, suiteApps, bootstrapEmail: ADA.email });
+    const { session } = await login(running.app);
+    const res = await running.app.inject({ method: 'GET', url: '/api/suite/apps', headers: { cookie: session! } });
+    expect(res.json()).toEqual({ apps: null });
+    expect(asked).toBe(0);
   });
 });

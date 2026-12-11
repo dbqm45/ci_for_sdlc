@@ -62,6 +62,24 @@ członkostwa, ale ról nie daje — taka osoba dostaje odmowę „brak roli”.
 W `di-identity`: `REDIRECT_DI_DEFINITION=<CI_PUBLIC_URL>/*` przed `configure`. Powrót z suity:
 `<CI_PUBLIC_URL>/api/auth/suite/callback`. Wystawca przez `http://` tylko na `localhost`/`127.0.0.1`.
 
+## Przełącznik aplikacji suity (kontrakt 0.38.0)
+
+Osoba zalogowana przez suitę widzi w pasku górnym ikonę siatki z menu aplikacji suity, tym samym co w DI Decision
+i DI Release: „Your apps” (aplikacje z rolą i stroną, bieżąca zaznaczona) i „More in the suite” (reszta, przygaszona,
+z dopiskiem „No access” albo „No page here”). Listę daje `GET /api/suite/apps`: serwer pyta usługę tożsamości
+(`GET <origin wystawcy>/api/suite/applications?organization=<CI_SUITE_ORGANIZATION>&sub=<osoba>`) tokenem konta
+usługowego `CI_SUITE_CLIENT_ID` (client credentials; w `di-identity` rola `di-identity:applications-reader`, którą
+`configure` nadaje klientom poufnym suity), sprawdza odpowiedź z kontraktem (`packages/server/src/suite-apps.ts`,
+kopia schematu w `packages/server/test/fixtures/di-contract/0.38.0/`) i trzyma ją 5 minut (błąd 1 minutę, w logu bez
+tokenu i wartości). Osoba zalogowana przez Atlassian, tryb tokenów albo niedostępna usługa tożsamości: `{ apps: null }`
+i brak menu. Nie ma nowych zmiennych.
+
+Wygląd menu to przypięta kopia designu suity (`dbqm45/di-contract` `design/`) w `packages/web/src/design/`, nigdy
+nie edytowana tutaj: `scripts/design-pin.json` wskazuje commit, `node scripts/sync-design.mjs sync|check` ją kopiuje
+albo porównuje (CI uruchamia `check`). Tokeny są zawężone do okienka menu (`.dis-switcher`), bo część ich nazw
+(`--muted`, `--border`) to także tokeny Quorum. Testy: SA-01…05 (`suite-apps.test.ts`), SL-12…13, SW-01…07
+(`packages/web/test/suiteApps.test.ts`).
+
 ## Kryteria akceptacji (testy `packages/server/test/suite-login.test.ts`)
 
 - SL-01: bez konfiguracji suity trasa logowania suity odpowiada 404, a `/api/auth/me` nie oferuje przycisku.
