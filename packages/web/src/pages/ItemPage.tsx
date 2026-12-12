@@ -1,12 +1,13 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import type { ContextRef, ItemAnalysis } from '@ci/core';
+import type { ContextRef, Finding, ItemAnalysis } from '@ci/core';
 import { useApp } from '../App';
 import { api, currentUser, currentWorkspace, type GraphData, type ItemDetail, errMsg } from '../api';
 import { FindingCard, GroupProposalBox, QuestionBox } from '../components/FindingCard';
 import { GraphView } from '../components/GraphView';
 import { SuiteDecisions } from '../components/SuiteDecisions';
 import { Modal } from '../components/Modal';
-import { Bar, Card, Chevron, DIMENSION_LABELS, DateTime, EmptyState, HealthNumber, JOURNEY_LABELS, ReadinessBadge, STATE_LABELS, SeverityBadge, Source, SourceLogo, Spinner, StatusBadge, StatusIcon, ago } from '../components/ui';
+import { Bar, Chevron, DIMENSION_LABELS, DateTime, EmptyState, Frame, HealthNumber, JOURNEY_LABELS, ReadinessBadge, SOURCE_LABELS, STATE_LABELS, SeverityBadge, Source, SourceLogo, Spinner, StatusBadge, StatusIcon, StatusPill, ago, healthTone, pillState } from '../components/ui';
+import { SuiteIcon } from '../components/suiteIcons';
 import { ChevronIcon, ListIcon, SearchIcon, SettingsIcon, SlidersIcon, SparkleIcon } from '../components/icons';
 import { acTestRows, acTestsSummary } from '../lib/acTests';
 import { canAskPdi, changeLabel, changeOfItem, type ChangeState } from '../lib/changes';
@@ -121,57 +122,80 @@ export function ItemPage({ itemKey, focusFinding }: { itemKey: string; focusFind
     }
   };
 
-  return (
-    <div className="page">
-      <div className="row small muted">
-        <a href="#/backlog">Backlog</a> /
-        {a.epicKey && (
-          <>
-            <a href={`#/item/${a.epicKey}`}>{a.epicKey}</a> /
-          </>
-        )}
-        {a.featureKey && (
-          <>
-            <a href={`#/item/${a.featureKey}`}>{a.featureKey}</a> /
-          </>
-        )}
-        <span>{a.key}</span>
-      </div>
+  const conflicts = open.filter(isFramedConflict);
+  const listed = open.filter((f) => !isFramedConflict(f));
+  const readyDims = a.dimensions.filter((x) => x.status === 'ok').length;
+  const openQuestions = open.filter((f) => f.question && !f.mergedInto).length;
+  const sources = [...new Set([...(d.source ? ['jira'] : []), ...[...a.context.documents, ...a.context.frames].map((x) => x.source).filter((x): x is NonNullable<typeof x> => !!x), ...(a.acTests ? ['test'] : [])])];
+  const askQuestion = () => {
+    setTab('findings');
+    requestAnimationFrame(() => document.getElementById('ask-question')?.focus());
+  };
 
-      <div className="page-head">
-        <div className="col" style={{ gap: 6 }}>
-          <div className="row">
-            <span className="type">{a.type}</span>
-            {a.url ? (
-              <a className="key" href={a.url} target="_blank" rel="noreferrer">
-                {a.key} ↗
-              </a>
-            ) : (
-              <span className="key">{a.key}</span>
+  return (
+    <div className="page q-item">
+      <header className="q-item-head">
+        <div className="q-item-head__text">
+          <div className="q-item-meta dis-mono">
+            <span>{a.key}</span>
+            <span aria-hidden="true">·</span>
+            <span className="q-item-type">{a.type}</span>
+            {a.epicKey && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Epic: <a href={`#/item/${a.epicKey}`}>{a.epicKey}</a>
+                </span>
+              </>
             )}
-            {d.source?.status && <span className="badge">{d.source.status}</span>}
+            {a.featureKey && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Feature: <a href={`#/item/${a.featureKey}`}>{a.featureKey}</a>
+                </span>
+              </>
+            )}
+            {d.source?.status && (
+              <span className="dis-tag" title="Status in Jira">
+                {d.source.status}
+              </span>
+            )}
             {a.domain && (
-              <span className="badge" title={a.domain.alternatives.map((x) => `${x.name} ${Math.round(x.confidence * 100)}%`).join(', ') || 'No alternatives'}>
+              <span className="dis-tag" title={a.domain.alternatives.map((x) => `${x.name} ${Math.round(x.confidence * 100)}%`).join(', ') || 'No alternatives'}>
                 Domain: {a.domain.name} · {Math.round(a.domain.confidence * 100)}%
               </span>
             )}
           </div>
-          <h1>
-            {a.key} — {a.title}
+          <h1 className="q-item-title">
+            <span className="dis-sr">{a.key} — </span>
+            {a.title}
           </h1>
-          <div className="row wrap">
-            <span className="badge-lg">
-              <ReadinessBadge readiness={a.readiness} />
-            </span>
+          <div className="q-item-pills">
+            <ReadinessBadge readiness={a.readiness} />
             <StatusBadge status={a.healthStatus} />
-            {d.approval && (
-              <span className={`badge row ${d.approval.forced ? 'warn' : 'ok'}`} style={{ gap: 5 }} title={`Approved by ${d.approval.approvedBy}${d.approval.reason ? ` — reason: ${d.approval.reason}` : ''}`}>
-                <StatusIcon status={d.approval.forced ? 'warn' : 'ok'} /> {d.approval.forced ? 'Force-approved' : 'Approved'} {ago(d.approval.approvedAt)} · drift monitored
-              </span>
+            {a.dimensions.length > 0 && (
+              <StatusPill state={readyDims === a.dimensions.length ? 'ok' : 'waiting'} title="Readiness dimensions without open problems">
+                {readyDims} of {a.dimensions.length} ready
+              </StatusPill>
             )}
-            {d.approval?.reason && <span className="muted">Reason: {d.approval.reason}</span>}
+            {conflicts.length > 0 && (
+              <StatusPill state="problem">
+                {conflicts.length} conflict{conflicts.length > 1 ? 's' : ''}
+              </StatusPill>
+            )}
+            {openQuestions > 0 && (
+              <StatusPill state="progress">
+                {openQuestions} open question{openQuestions > 1 ? 's' : ''}
+              </StatusPill>
+            )}
+            {d.approval && (
+              <StatusPill state={d.approval.forced ? 'waiting' : 'ok'} title={`Approved by ${d.approval.approvedBy}${d.approval.reason ? ` — reason: ${d.approval.reason}` : ''}`}>
+                {d.approval.forced ? 'Force-approved' : 'Approved'} {ago(d.approval.approvedAt)} · drift monitored
+              </StatusPill>
+            )}
             {change && (
-              <span className="badge" title="The pdi change of this story (label change:CHG-n); pdi decides its approval">
+              <span className="dis-tag" title="The pdi change of this story (label change:CHG-n); pdi decides its approval">
                 {changeLabel(change)}
               </span>
             )}
@@ -181,53 +205,68 @@ export function ItemPage({ itemKey, focusFinding }: { itemKey: string; focusFind
               </span>
             )}
           </div>
+          {d.approval?.reason && <p className="muted small q-item-reason">Reason: {d.approval.reason}</p>}
         </div>
-        <div className="row">
+        <div className="q-item-actions">
+          {a.url && (
+            <a className="dis-btn" href={a.url} target="_blank" rel="noreferrer">
+              Open in Jira
+            </a>
+          )}
+          <button className="dis-btn" onClick={askQuestion} title="Ask a question for refinement on this item">
+            Ask a question
+          </button>
           {canAskPdi(changes.pdi, change) && (
-            <button className="btn" onClick={() => void askPdi(change)} title={`Send "Approve for implementation" of ${change.change} to pdi's inbox with what still blocks its stories`}>
+            <button className="dis-btn" onClick={() => void askPdi(change)} title={`Send "Approve for implementation" of ${change.change} to pdi's inbox with what still blocks its stories`}>
               Ask pdi to approve {change.change}
             </button>
           )}
-          <button className="btn row" style={{ gap: 6 }} onClick={openAi} disabled={aiBusy} title="Semantic review + adversarial questions by the configured AI provider">
+          <button className="dis-btn" onClick={openAi} disabled={aiBusy} title="Semantic review + adversarial questions by the configured AI provider">
             {aiBusy ? <Spinner /> : <SparkleIcon size={15} />} AI review
           </button>
           {d.approval && reviewNeeded && (
-            <button className="btn primary" onClick={() => approve()} title="The approved specification changed in meaning. Re-approve to accept the change as the new baseline.">
+            <button className="dis-btn dis-btn--primary" onClick={() => approve()} title="The approved specification changed in meaning. Re-approve to accept the change as the new baseline.">
               Re-approve after review
             </button>
           )}
           {d.approval ? (
-            <button className="btn" onClick={async () => (await api.unapprove(a.key), changed())}>
+            <button className="dis-btn" onClick={async () => (await api.unapprove(a.key), changed())}>
               Withdraw approval
             </button>
           ) : !approvable ? null : a.readiness === 'not_ready' ? (
-            <button className="btn danger" onClick={() => setForceOpen(true)} title="Approve despite blocking issues — a reason is required and recorded in the audit log">
+            <button className="dis-btn dis-btn--danger" onClick={() => setForceOpen(true)} title="Approve despite blocking issues — a reason is required and recorded in the audit log">
               Force approve…
             </button>
           ) : (
-            <button className="btn primary" onClick={() => approve()} title="Freeze the current specification as the baseline for drift detection">
+            <button className="dis-btn dis-btn--primary" onClick={() => approve()} title="Freeze the current specification as the baseline for drift detection">
               Approve for implementation
             </button>
           )}
         </div>
-      </div>
+      </header>
 
       {a.blockingIssues.length > 0 && (
-        <div className="banner bad">
-          <strong>{a.readiness === 'not_ready' ? `${a.blockingIssues.length} blocking issue${a.blockingIssues.length > 1 ? 's' : ''}` : 'Attention'}:</strong>{' '}
-          {a.blockingIssues.map((b, i) => (
-            <span key={b}>
-              {i > 0 && ' · '}
-              {i + 1}. {b}
-            </span>
-          ))}
+        <div className="dis-banner dis-banner--problem q-item-banner">
+          <div className="dis-banner__text">
+            <strong>{a.readiness === 'not_ready' ? `${a.blockingIssues.length} blocking issue${a.blockingIssues.length > 1 ? 's' : ''}` : 'Attention'}:</strong>{' '}
+            {a.blockingIssues.map((b, i) => (
+              <span key={b}>
+                {i > 0 && ' · '}
+                {i + 1}. {b}
+              </span>
+            ))}
+          </div>
         </div>
       )}
 
-      <div className="split">
-        <div className="col" style={{ gap: 16 }}>
+      <div className="split q-item-split">
+        <div className="col q-item-main">
+          {conflicts.map((f) => (
+            <ConflictFrame key={f.id} finding={f} onChanged={changed} />
+          ))}
+
           {d.source && (d.source.description || d.source.acceptanceCriteria.length > 0) && (
-            <Card title="Specification (Jira)">
+            <Frame title="Specification (Jira)">
               <div className="spec-body">
               {!d.source.description && d.source.acceptanceCriteria.length === 0 && d.source.businessRules.length === 0 && !d.decisions.some((x) => x.effect === 'resolve') && (
                 <p className="muted">No description, acceptance criteria or business rules in Jira.</p>
@@ -269,31 +308,36 @@ export function ItemPage({ itemKey, focusFinding }: { itemKey: string; focusFind
                 </>
               )}
               </div>
-            </Card>
+            </Frame>
           )}
 
           {a.rollup && <EpicRollup a={a} children={d.children} navigate={navigate} />}
           {a.releasePlan && <ReleasePlanPanel a={a} children={d.children} navigate={navigate} />}
           <SuiteDecisions change={change?.change} />
 
-          <section className="card">
-            <div className="tabs">
-              <Tabb id="findings" tab={tab} set={setTab} label={`Findings (${open.length})`} />
+          <section className="dis-frame q-frame q-tabs-frame" aria-label="Analysis">
+            <div className="dis-tabs q-tabs">
+              <Tabb id="findings" tab={tab} set={setTab} label={`Findings (${listed.length})`} />
               {a.type === 'story' && <Tabb id="challenge" tab={tab} set={setTab} label={`Challenge this feature (${openChallenges.length})`} />}
               {a.states && <Tabb id="states" tab={tab} set={setTab} label="States & journeys" />}
               <Tabb id="context" tab={tab} set={setTab} label={`Context (${a.context.documents.length + a.context.frames.length + a.context.requirements.length})`} />
               <Tabb id="claims" tab={tab} set={setTab} label={`Claims (${a.claims.length})`} />
               <Tabb id="history" tab={tab} set={setTab} label={`Drift (${d.drift.length})`} />
             </div>
-            <div className="card-pad col" style={{ gap: 12 }}>
+            <div className="dis-card q-frame__body col q-tab-body">
               {tab === 'findings' && (
                 <>
                   <AskQuestion itemKey={a.key} onAsked={changed} />
                   {proposals.map((p) => (
                     <GroupProposalBox key={p.id} itemKey={a.key} proposal={p} onChanged={changed} />
                   ))}
+                  {conflicts.length > 0 && (
+                    <p className="small muted">
+                      {conflicts.length === 1 ? 'The conflict between sources is' : `The ${conflicts.length} conflicts between sources are`} shown above.
+                    </p>
+                  )}
                   {open.length === 0 && <div className="empty">No open findings. {a.readiness === 'ready' && 'This item is ready for implementation.'}</div>}
-                  {open.map((f) => (
+                  {listed.map((f) => (
                     <FindingCard key={f.id} finding={f} onChanged={changed} />
                   ))}
                   {closed.length > 0 && (
@@ -326,26 +370,39 @@ export function ItemPage({ itemKey, focusFinding }: { itemKey: string; focusFind
           </section>
         </div>
 
-        <div className="col" style={{ gap: 16 }}>
-          <Card title={<span className="row">Readiness <span className="right"><HealthNumber value={a.health} status={a.healthStatus} /></span></span>}>
-            <div className="dims">
-              {a.dimensions.map((x) => (
-                <Fragment key={x.dimension}>
-                  <span className="small row" style={{ gap: 6 }} title={x.notes.join('\n')}>
-                    <StatusIcon status={x.status === 'ok' ? 'ok' : x.status === 'warn' ? 'warn' : 'bad'} /> {DIMENSION_LABELS[x.dimension]}
-                  </span>
-                  <Bar value={x.score} tone={x.status === 'ok' ? 'ok' : x.status === 'warn' ? 'warn' : 'bad'} />
-                  <span className="num small">{x.score}%</span>
-                </Fragment>
-              ))}
-            </div>
-            <p className="small muted" style={{ marginBottom: 0 }}>
-              Health is not a grade: a single critical finding makes the item NOT READY regardless of the average.
-            </p>
-          </Card>
+        <div className="col q-item-aside">
+          <Frame title="Readiness" aside={<span className={`q-score q-score--${pillState(healthTone(a.healthStatus))}`}>{a.health}</span>}>
+            <ul className="q-dims">
+              {a.dimensions.map((x) => {
+                const st = pillState(x.status === 'ok' ? 'ok' : x.status === 'warn' ? 'warn' : 'bad');
+                return (
+                  <li key={x.dimension} className="q-dim" title={x.notes.join('\n') || undefined}>
+                    <span className="q-dim__label">{DIMENSION_LABELS[x.dimension]}</span>
+                    <Bar value={x.score} tone={x.status === 'ok' ? 'ok' : x.status === 'warn' ? 'warn' : 'bad'} />
+                    <span className="q-dim__num">{x.score}%</span>
+                    <span className={`q-dim__state q-dim__state--${st}`}>
+                      <SuiteIcon name={st} />
+                      <span className="dis-sr">{st === 'ok' ? 'ready' : st === 'waiting' ? 'needs attention' : 'problem'}</span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            {sources.length > 0 && (
+              <dl className="q-facts">
+                <dt>Sources</dt>
+                <dd>
+                  {sources.map((x) => (
+                    <Source key={x} source={x} />
+                  ))}
+                </dd>
+              </dl>
+            )}
+            <p className="small muted q-note">Health is not a grade: a single critical finding makes the item NOT READY regardless of the average.</p>
+          </Frame>
 
           {a.checklist.length > 0 && (
-            <Card title="Checklist">
+            <Frame title="Checklist">
               <div className="checklist">
                 {a.checklist.map((g) => (
                   <div key={g.group}>
@@ -359,11 +416,11 @@ export function ItemPage({ itemKey, focusFinding }: { itemKey: string; focusFind
                   </div>
                 ))}
               </div>
-            </Card>
+            </Frame>
           )}
 
           {a.tasks && (
-            <Card title={`Story ↔ tasks coverage · ${a.tasks.percent}%`}>
+            <Frame title={`Story ↔ tasks coverage · ${a.tasks.percent}%`}>
               <div className="col" style={{ gap: 6 }}>
                 {a.tasks.requirements.map((r) => (
                   <div className="check-item" key={r.criterion}>
@@ -374,11 +431,11 @@ export function ItemPage({ itemKey, focusFinding }: { itemKey: string; focusFind
                   </div>
                 ))}
               </div>
-            </Card>
+            </Frame>
           )}
 
           {a.acTests && (
-            <Card title={`Acceptance criteria ↔ tests · ${acTestsSummary(a.acTests).passing}/${acTestsSummary(a.acTests).total} passing`}>
+            <Frame title={`Acceptance criteria ↔ tests · ${acTestsSummary(a.acTests).passing}/${acTestsSummary(a.acTests).total} passing`}>
               <div className="col" style={{ gap: 6 }}>
                 {acTestRows(a.acTests, d.source ?? { acceptanceCriteria: [] }).map((r) => (
                   <div className="check-item" key={r.ac}>
@@ -396,14 +453,14 @@ export function ItemPage({ itemKey, focusFinding }: { itemKey: string; focusFind
                   </div>
                 ))}
               </div>
-            </Card>
+            </Frame>
           )}
 
           {a.traits.length > 0 && (
-            <Card title="Detected traits">
+            <Frame title="Detected traits">
               <div className="row wrap">
                 {a.traits.map((t) => (
-                  <span key={t} className="badge">
+                  <span key={t} className="dis-tag">
                     {t}
                   </span>
                 ))}
@@ -411,7 +468,7 @@ export function ItemPage({ itemKey, focusFinding }: { itemKey: string; focusFind
               <p className="small muted" style={{ marginBottom: 0 }}>
                 Traits drive which states, journeys and questions are expected.
               </p>
-            </Card>
+            </Frame>
           )}
         </div>
       </div>
@@ -633,9 +690,58 @@ function ItemNotFound({ itemKey, message, navigate }: { itemKey: string; message
   );
 }
 
+/** A conflict between sources gets its own frame on the story screen, its sources side by side (Q3, the canvas). */
+function isFramedConflict(f: Finding): boolean {
+  return f.category === 'CONFLICT' && !f.mergedInto && f.evidence.length >= 2;
+}
+
+function ConflictFrame({ finding, onChanged }: { finding: Finding; onChanged: () => void }) {
+  const headId = `conflict-${finding.id}`;
+  return (
+    <section className="dis-frame q-frame q-conflict" aria-labelledby={headId}>
+      <div className="dis-frame__head q-frame__head">
+        <h2 className="dis-frame__title q-conflict__title" id={headId}>
+          <span className="dis-attn__icon dis-attn__icon--problem q-conflict__icon" aria-hidden="true">
+            <SuiteIcon name="problem" size={16} />
+          </span>
+          {finding.title}
+        </h2>
+        <span className="q-conflict__meta">
+          <SeverityBadge severity={finding.severity} />
+          {finding.origin === 'ai' && <span className="dis-tag" title="Found by the semantic AI reviewer — backed by cited evidence">AI</span>}
+          <span className="dis-mono dis-muted" title="Rule that produced this finding">{finding.ruleId}</span>
+        </span>
+      </div>
+      <div className="q-conflict__sources">
+        {finding.evidence.map((e, i) => (
+          <div key={i} className="dis-card q-source">
+            <span className="q-source__head">
+              <span className="q-source__logo">
+                <SourceLogo source={e.source} size={16} />
+              </span>
+              <strong>{SOURCE_LABELS[e.source] ?? e.source}</strong>
+              {e.url ? (
+                <a className="dis-muted q-source__title" href={e.url} target="_blank" rel="noreferrer">
+                  {e.title} ↗
+                </a>
+              ) : (
+                <span className="dis-muted q-source__title">{e.title}</span>
+              )}
+            </span>
+            {e.excerpt && <blockquote className="q-source__quote">“{e.excerpt}”</blockquote>}
+          </div>
+        ))}
+      </div>
+      <div className="dis-card q-frame__body">
+        <FindingCard finding={finding} onChanged={onChanged} framed />
+      </div>
+    </section>
+  );
+}
+
 function Tabb({ id, tab, set, label }: { id: Tab; tab: Tab; set: (t: Tab) => void; label: string }) {
   return (
-    <button className={`tab ${tab === id ? 'active' : ''}`} onClick={() => set(id)}>
+    <button className={`dis-tab ${tab === id ? 'is-active' : ''}`} aria-pressed={tab === id} onClick={() => set(id)}>
       {label}
     </button>
   );
@@ -644,7 +750,7 @@ function Tabb({ id, tab, set, label }: { id: Tab; tab: Tab; set: (t: Tab) => voi
 function EpicRollup({ a, children, navigate }: { a: ItemAnalysis; children: ItemDetail['children']; navigate: (p: string) => void }) {
   const r = a.rollup!;
   return (
-    <Card title={`Epic analysis · ${r.stories} stories`}>
+    <Frame title={`Epic analysis · ${r.stories} stories`}>
       <div className="grid g3" style={{ marginBottom: 12 }}>
         <div>
           <div className="small muted">Requirements coverage</div>
@@ -684,7 +790,7 @@ function EpicRollup({ a, children, navigate }: { a: ItemAnalysis; children: Item
           ))}
         </tbody>
       </table>
-    </Card>
+    </Frame>
   );
 }
 
@@ -696,7 +802,7 @@ function ReleasePlanPanel({ a, children, navigate }: { a: ItemAnalysis; children
   const mvp = p.lines.find((l) => l.id === 'R1');
   const rows = [...p.lines.map((l) => ({ id: l.id, label: l.id === 'R1' ? 'R1 · MVP' : l.id, stories: l.stories })), ...(p.unassigned.length ? [{ id: '-', label: 'No release line', stories: p.unassigned }] : [])];
   return (
-    <Card title="Release plan">
+    <Frame title="Release plan">
       <p className="small muted" style={{ marginTop: 0 }}>
         {p.stories === 0 ? 'No stories yet.' : mvp ? `MVP (R1) holds ${mvp.stories.length} of ${p.stories} stories (${p.mvpPercent}%).` : `No MVP yet: none of the ${p.stories} stories is in release line R1.`} Lines come from the stories&apos; release:R1… labels.
       </p>
@@ -723,7 +829,7 @@ function ReleasePlanPanel({ a, children, navigate }: { a: ItemAnalysis; children
           </tbody>
         </table>
       )}
-    </Card>
+    </Frame>
   );
 }
 

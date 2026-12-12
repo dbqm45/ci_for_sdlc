@@ -6,12 +6,16 @@ import { askedLine, deferredLine, localDateTime, memberLine, originalLine, peopl
 import { CATEGORY_LABELS, Chevron, DIMENSION_LABELS, QuestionMark, SeverityBadge, Source, StatusIcon } from './ui';
 import { formatDateTime } from '../lib/dates';
 
-/** Finding → Explanation → Evidence → Question → Decision */
-export function FindingCard({ finding, decision, onChanged }: { finding: Finding; decision?: Decision; onChanged: () => void }) {
+/**
+ * Finding → Explanation → Evidence → Question → Decision. `framed`: inside a conflict's frame on the story screen
+ * (Q3), which already shows the finding's title, state and sources, so the card keeps only the rest.
+ */
+export function FindingCard({ finding, decision, onChanged, framed = false }: { finding: Finding; decision?: Decision; onChanged: () => void; framed?: boolean }) {
   const [why, setWhy] = useState(finding.severity === 'critical');
   const closed = finding.status !== 'open';
   return (
-    <div id={`finding-${finding.id}`} className={`finding ${finding.severity} ${closed ? 'closed' : ''}`}>
+    <div id={`finding-${finding.id}`} className={`finding ${finding.severity} ${closed ? 'closed' : ''} ${framed ? 'finding--framed' : ''}`}>
+      {!framed && (
       <div className="row wrap">
         <SeverityBadge severity={finding.severity} />
         <span className="badge">{CATEGORY_LABELS[finding.category]}</span>
@@ -28,17 +32,20 @@ export function FindingCard({ finding, decision, onChanged }: { finding: Finding
         {finding.confirmation && <span className="badge" title={`Confirmed by ${finding.confirmation.by}`}>Confirmed</span>}
         <span className="right small faint mono" title="Rule that produced this finding">{finding.ruleId}</span>
       </div>
-      <div className="title">{finding.title}</div>
+      )}
+      {!framed && <div className="title">{finding.title}</div>}
       <p>{finding.human ? askedLine(finding.human) : finding.explanation}</p>
       {finding.human?.original !== undefined && <p className="small muted">{originalLine(finding.human)}</p>}
       {finding.deferred && <p className={`small ${finding.deferred.returned ? 'warn' : 'muted'}`}>{deferredLine(finding.deferred)}</p>}
       {!closed && finding.question && !finding.mergedInto && <MeToo finding={finding} onChanged={onChanged} />}
-      <div>
-        <button className="btn ghost sm row" onClick={() => setWhy(!why)}>
-          <Chevron open={why} /> WHY? — {finding.evidence.length} source{finding.evidence.length === 1 ? '' : 's'}
-        </button>
-      </div>
-      {why && (
+      {!framed && (
+        <div>
+          <button className="btn ghost sm row" onClick={() => setWhy(!why)}>
+            <Chevron open={why} /> WHY? — {finding.evidence.length} source{finding.evidence.length === 1 ? '' : 's'}
+          </button>
+        </div>
+      )}
+      {!framed && why && (
         <div className="evidence">
           {finding.evidence.map((e, i) => (
             <div className="ev" key={i}>

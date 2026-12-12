@@ -1033,29 +1033,6 @@ dialog.modal::backdrop {
   color: var(--bad);
 }
 
-/* ---------- tabs ---------- */
-.tabs {
-  display: flex;
-  gap: var(--sp-1);
-  border-bottom: 1px solid var(--border);
-  padding: 0 var(--sp-4);
-  overflow-x: auto;
-}
-.tab {
-  padding: var(--sp-5) var(--sp-6);
-  border: none;
-  background: none;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.tab.active {
-  color: var(--text);
-  border-bottom-color: var(--act);
-  font-weight: 600;
-}
-
 /* ---------- states ---------- */
 .states {
   display: flex;
@@ -1585,3 +1562,214 @@ dialog.modal::backdrop {
   }
 }
 
+
+/* ---------- story screen (Q3, the canvas "DI Definition: story and source conflict") ---------- */
+.q-item {
+  gap: var(--sp-9);
+}
+.q-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+}
+.q-item-head__text {
+  min-width: 0;
+  flex: 1 1 420px;
+}
+.q-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  color: var(--muted);
+}
+.q-item-type {
+  text-transform: capitalize;
+}
+.q-item-title {
+  margin: 4px 0 0;
+  font-size: var(--text-page-title-size);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+.q-item-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-top: 10px;
+}
+.q-item-reason {
+  margin: var(--sp-3) 0 0;
+}
+.q-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+}
+.q-item-banner {
+  margin: 0;
+}
+.q-item-split {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+.q-item-main,
+.q-item-aside {
+  gap: var(--sp-8);
+}
+.q-frame {
+  margin: 0;
+}
+.q-frame__head {
+  align-items: center;
+}
+.q-frame__body {
+  min-width: 0;
+}
+.q-tabs {
+  margin: 0;
+  padding: 8px 8px 10px;
+}
+.q-tab-body {
+  gap: var(--sp-6);
+}
+
+/* A conflict: a red round tile, the sources side by side, then the question to decide. */
+.q-conflict__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.q-conflict__icon {
+  width: 32px;
+  height: 32px;
+}
+.q-conflict__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+}
+.q-conflict__sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.q-source {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.q-source__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-meta-size);
+}
+.q-source__logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+.q-source__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.q-source__quote {
+  margin: 0;
+  font-size: var(--text-lead-size);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.finding.finding--framed {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+/* Readiness: the score, then one row per dimension with its bar and state icon. */
+.q-score {
+  font-size: var(--text-section-title-size);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.q-score--ok {
+  color: var(--ok);
+}
+.q-score--waiting {
+  color: var(--waiting);
+}
+.q-score--problem {
+  color: var(--problem);
+}
+.q-dims {
+  list-style: none;
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
+  padding: 0;
+}
+.q-dim {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 80px 40px 20px;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.q-dim__num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-meta-size);
+  color: var(--muted);
+}
+.q-dim__state {
+  display: inline-flex;
+}
+.q-dim__state--ok {
+  color: var(--ok);
+}
+.q-dim__state--waiting {
+  color: var(--waiting);
+}
+.q-dim__state--problem {
+  color: var(--problem);
+}
+.q-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: var(--space-4) 0 0;
+}
+.q-facts dt {
+  color: var(--muted);
+}
+.q-facts dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 10px;
+}
+.q-note {
+  margin: var(--space-4) 0 0;
+}
+@media (max-width: 1100px) {
+  .q-item-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.q-dim:last-child {
+  border-bottom: 0;
+}

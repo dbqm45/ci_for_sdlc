@@ -255,6 +255,14 @@ znak DI Definition. Na telefonie menu składa się pod przyciskiem (pole wyboru,
 z ikoną (`StatusPill` w `components/ui.tsx`, ikony z `design/icons/`), a ekran logowania ma wygląd „Soft: logowanie”
 (przez suitę pierwsze, gdy dostępne). Testy: SHELL-01…04, PILL-01…04, A11Y-SNAP-01.
 
+Ekran historyjki (Q3, plansza „DI Definition: historyjka i konflikt źródeł”): nad tytułem wiersz `klucz · typ · Epic`
+(bez drugiej ścieżki pod paskiem górnym), pod tytułem pigułki gotowości, zdrowia, „N of M ready”, konfliktów i
+otwartych pytań; akcje *Open in Jira*, *Ask a question* (otwiera *Findings* z kursorem w polu pytania), *AI review* i
+jeden czarny przycisk zatwierdzenia. Konflikt źródeł (`CONFLICT` z co najmniej dwoma źródłami) ma własną ramkę nad
+specyfikacją: źródła obok siebie z cytatem, pod nimi pytanie do rozstrzygnięcia; na liście *Findings* już go nie ma.
+Sekcje to ramki suity (`Frame`, `dis-frame`), zakładki to `dis-tab` (na telefonie się zawijają), a *Readiness* ma
+wiersz na wymiar z paskiem i ikoną stanu oraz listę źródeł. Testy: ITM-10, ITM-11, A11Y-SNAP-02.
+
 **Claude jako interfejs (MCP).** W Claude Code albo Claude Desktop można pytać o gotowość („Czy CHG-12 jest gotowe
 do implementacji i co je blokuje?”) obok serwerów MCP pdi i ShipScope: `packages/mcp` czyta REST API, tylko do odczytu.
 Konfiguracja: [`packages/mcp/README.md`](packages/mcp/README.md).

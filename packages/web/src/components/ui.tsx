@@ -220,6 +220,19 @@ export function HealthNumber({ value, status }: { value: number; status: string 
   );
 }
 
+/** The suite's frame (`dis-frame`): a title and its note on the soft gray frame, the content on one white card. */
+export function Frame({ title, aside, children, className, bodyClass }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string; bodyClass?: string }) {
+  return (
+    <section className={`dis-frame q-frame ${className ?? ''}`}>
+      <div className="dis-frame__head q-frame__head">
+        <h2 className="dis-frame__title">{title}</h2>
+        {aside}
+      </div>
+      <div className={`dis-card q-frame__body ${bodyClass ?? ''}`}>{children}</div>
+    </section>
+  );
+}
+
 export function Card({ title, actions, children, pad = true, className }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; pad?: boolean; className?: string }) {
   return (
     <section className={`card ${className ?? ''}`}>
