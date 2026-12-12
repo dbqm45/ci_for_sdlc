@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowUpRightIcon, SearchIcon } from './icons';
 import { formatDate, formatTime } from '../lib/dates';
+import { SuiteIcon } from './suiteIcons';
 
 export const DIMENSION_LABELS: Record<string, string> = {
   requirements: 'Requirements',
@@ -57,39 +58,45 @@ export function healthTone(status: string): 'ok' | 'warn' | 'bad' {
   return status === 'healthy' || status === 'ready' || status === 'ok' ? 'ok' : status === 'critical' || status === 'not_ready' || status === 'fail' ? 'bad' : 'warn';
 }
 
-/** 6–7px dot in the status-solid color, used by every status/severity badge instead of an emoji. */
+/** 6–7px dot in the status-solid color: a marker next to a number, never a state on its own (that is a StatusPill). */
 export function Sdot({ tone, size = 'md' }: { tone: 'ok' | 'warn' | 'bad'; size?: 'sm' | 'md' }) {
   return <span className={`sdot sdot-${tone} sdot-${size}`} aria-hidden="true" />;
+}
+
+/** The suite's five states (rule 3 of the suite redesign): an icon and a word, never a colour alone. */
+export type PillState = 'ok' | 'progress' | 'waiting' | 'problem' | 'neutral';
+
+/** Quorum's tones (health, readiness, severity) as the suite's states. */
+export function pillState(tone: 'ok' | 'warn' | 'bad' | 'info'): PillState {
+  return tone === 'ok' ? 'ok' : tone === 'warn' ? 'waiting' : tone === 'bad' ? 'problem' : 'neutral';
+}
+
+/** A state as the suite shows it (`dis-pill` with the state's icon), like DI Release and DI Release Control. */
+export function StatusPill({ state, children, title }: { state: PillState; children: ReactNode; title?: string }) {
+  return (
+    <span className={`dis-pill dis-pill--${state}`} title={title}>
+      <SuiteIcon name={state} />
+      <span>{children}</span>
+    </span>
+  );
 }
 
 export function StatusBadge({ status }: { status: string }) {
   const label =
     { healthy: 'Healthy', needs_attention: 'Needs attention', critical: 'Critical', ready: 'Ready', not_ready: 'Not ready' }[status] ??
     status.replace('_', ' ');
-  return (
-    <span className={`badge ${healthTone(status)}`}>
-      <Sdot tone={healthTone(status)} /> {label}
-    </span>
-  );
+  return <StatusPill state={pillState(healthTone(status))}>{label}</StatusPill>;
 }
 
 export function ReadinessBadge({ readiness }: { readiness: string }) {
   const label = { ready: 'READY FOR IMPLEMENTATION', needs_attention: 'NEEDS ATTENTION', not_ready: 'NOT READY' }[readiness] ?? readiness;
-  return (
-    <span className={`badge ${healthTone(readiness)}`}>
-      <Sdot tone={healthTone(readiness)} /> {label}
-    </span>
-  );
+  return <StatusPill state={pillState(healthTone(readiness))}>{label}</StatusPill>;
 }
 
 export function SeverityBadge({ severity }: { severity: string }) {
-  const tone = severity === 'critical' ? 'bad' : severity === 'warning' ? 'warn' : undefined;
+  const tone = severity === 'critical' ? 'bad' : severity === 'warning' ? 'warn' : 'info';
   const label = severity === 'critical' ? 'Critical' : severity === 'warning' ? 'Warning' : 'Info';
-  return (
-    <span className={`badge ${tone ?? ''}`}>
-      {tone ? <Sdot tone={tone} /> : <span className="sdot sdot-info" aria-hidden="true" />} {label}
-    </span>
-  );
+  return <StatusPill state={pillState(tone)}>{label}</StatusPill>;
 }
 
 /** Square 14px tile: ✓ for OK, ! for Warning, × for Critical — replaces the old ✓ ⚠ ✗ glyphs everywhere. */

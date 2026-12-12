@@ -74,7 +74,9 @@ Lista propozycji, które świadomie odłożono, żeby o nich nie zapomnieć. Ka�
 - **Elementy planszy „AppDefinition” bez danych w aplikacji** — „Analyst” (osoba odpowiedzialna za historyjkę) i
   akcja „Not a conflict” przy konflikcie. Ekran historyjki (Q3) pokaże je dopiero, gdy będą miały źródło w modelu;
   do tego czasu są pominięte.
-- **Znak Quorum i favikona** (`App.tsx`, `index.html`) mają jeszcze kolory zapisane wprost; zmieni je powłoka suity
-  (Q2, nazwy W8 i znak DI Definition). Wtedy też menu aplikacji przestanie osobno wstawiać tokeny do `.dis-switcher`
-  (od Q1 są już globalne).
+- **Sekcja „Connected” w menu (W7)** — dawna grupa *Sources* w menu bocznym pokazywała zawsze Jira, Confluence i Figmę,
+  także niepodłączone, więc w Q2 zniknęła. Wróci jako „Connected” ze stanem z własnych danych, tylko dla
+  administratorów, gdy interfejs dostanie ten stan (dziś ma go tylko `GET /api/suite/connections` dla konsoli).
+- **Szerokie tabele i zakładki na telefonie** są przycinane (`overflow-x: hidden` na treści), jak przed powłoką suity;
+  do poprawienia ekran po ekranie (zakładki historyjki w Q3).
 - **Style inline** (`style={…}` w `packages/web/src`) — do zastąpienia klasami, potem CSP `style-src 'self'` (Q4).

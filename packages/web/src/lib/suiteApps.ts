@@ -65,12 +65,3 @@ export function groupApps(list: SuiteAppsList, currentName = 'DI Definition') {
 export function markOf(app: string, marks: Record<string, string>): string | null {
   return marks[`../design/marks/${app}.svg`] ?? null;
 }
-
-/**
- * The menu's stylesheet: the pinned tokens scoped to the popover (`:root` → `.dis-switcher`), because some of their
- * names (--muted, --border…) are also Quorum's own and the app keeps its look, then the shared dis-* components.
- */
-export function scopedMenuCss(tokens: string, components: string): string {
-  if (tokens.split(':root {').length !== 2) throw new Error('the design copy has exactly one :root block in tokens.css');
-  return `${tokens.replace(':root {', '.dis-switcher {')}\n${components}`;
-}

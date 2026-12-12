@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { appInitials, groupApps, isSuiteAppsList, markOf, safeAppUrl, scopedMenuCss, type SuiteAppsList } from '../src/lib/suiteApps';
+import { appInitials, groupApps, isSuiteAppsList, markOf, safeAppUrl, type SuiteAppsList } from '../src/lib/suiteApps';
 
 // The suite's app switcher (di-contract 0.38.0): the menu DI Decision and DI Release have, from GET /api/suite/apps.
 
@@ -48,12 +48,13 @@ describe('the suite app switcher', () => {
     for (const v of [{ apps: null }, null, 'x', { organization: 'acme', current: 'x', apps: [{ app: 'x' }] }]) expect(isSuiteAppsList(v)).toBe(false);
   });
 
-  it("SW-05: the menu's stylesheet scopes the pinned tokens to the popover, so Quorum's own --muted and --border stay", () => {
-    const css = scopedMenuCss(design('tokens.css'), design('components.css'));
-    expect(css).not.toContain(':root');
-    expect(css).toMatch(/^\.dis-switcher \{/m);
-    expect(css).toContain('.dis-swtile.is-current');
-    expect(() => scopedMenuCss('.x {}', '')).toThrow(/:root/);
+  it("SW-05: the menu's look comes with the app's own stylesheet: no style element of its own, so style-src needs no exception", () => {
+    const source = readFileSync(fileURLToPath(new URL('../src/components/SuiteSwitcher.tsx', import.meta.url)), 'utf8');
+    expect(source).not.toMatch(/createElement\(['"]style/);
+    expect(source).not.toContain('?raw');
+    const styles = readFileSync(fileURLToPath(new URL('../src/styles.css', import.meta.url)), 'utf8');
+    expect(styles).toContain("@import url('./design/components.css');");
+    expect(design('components.css')).toContain('.dis-swtile.is-current');
   });
 
   it('SW-06: marks come from the pinned copy by client id', () => {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../App';
 import { api, type DriftEvent } from '../api';
-import { Card, DateTime, EmptyState, Sdot, SeverityBadge, Source } from '../components/ui';
+import { Card, DateTime, EmptyState, Sdot, SeverityBadge, Source, StatusPill } from '../components/ui';
 import { CheckIcon } from '../components/icons';
 
 const KIND: Record<string, string> = {
@@ -84,9 +84,7 @@ export function Drift() {
                 </td>
                 <td className="small hide-sm">
                   {e.kind === 'status_change' && e.severity === 'critical' ? (
-                    <strong className="row" style={{ gap: 6, color: 'var(--bad)' }}>
-                      <Sdot tone="bad" /> DRIFT DETECTED
-                    </strong>
+                    <StatusPill state="problem">DRIFT DETECTED</StatusPill>
                   ) : (
                     KIND[e.kind]
                   )}

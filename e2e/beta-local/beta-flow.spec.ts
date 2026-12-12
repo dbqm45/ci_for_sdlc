@@ -77,8 +77,8 @@ test('BETA-E2E-01: apply, approve, join, entry survey, overdue, pause, answer, r
   await page.getByRole('button', { name: BEA }).click();
   const banner = page.getByRole('status').filter({ hasText: 'entry survey' });
   await expect(banner).toBeVisible();
-  await expect(page.locator('header.topbar').getByRole('button', { name: /Analyze now/ })).toBeDisabled();
-  await expect(page.locator('header.topbar').getByText('Beta: 56 days left')).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('button', { name: /Analyze now/ })).toBeDisabled();
+  await expect(page.getByRole('banner').getByText('Beta: 56 days left')).toBeVisible();
 
   await banner.getByRole('link', { name: 'Fill in' }).click();
   await page.getByRole('checkbox', { name: 'Refinement without a checklist' }).check();
@@ -89,7 +89,7 @@ test('BETA-E2E-01: apply, approve, join, entry survey, overdue, pause, answer, r
   await page.getByRole('radio', { name: '3', exact: true }).check();
   await page.getByRole('textbox', { name: /one problem/ }).fill('Edge cases are missing');
   await page.getByRole('button', { name: 'Send answers' }).click();
-  await expect(page.locator('header.topbar').getByRole('button', { name: /Analyze now/ })).toBeEnabled();
+  await expect(page.getByRole('banner').getByRole('button', { name: /Analyze now/ })).toBeEnabled();
   // The workspace still shows the demo project: the team is told so, and its Owner gets the way to connect Jira.
   const sample = page.getByRole('note').filter({ hasText: 'sample data' });
   await expect(sample).toBeVisible();
@@ -100,8 +100,8 @@ test('BETA-E2E-01: apply, approve, join, entry survey, overdue, pause, answer, r
   await moveClock(page, '+7 days', 2);
   await moveClock(page, '+3 days', 4);
   await expect(page.getByRole('status').filter({ hasText: 'Analyses are paused' })).toBeVisible();
-  await expect(page.locator('header.topbar').getByText('Beta paused')).toBeVisible();
-  await expect(page.locator('header.topbar').getByRole('button', { name: /Analyze now/ })).toBeDisabled();
+  await expect(page.getByRole('banner').getByText('Beta paused')).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('button', { name: /Analyze now/ })).toBeDisabled();
   const subjects = await (await mailbox(page)).allInnerTexts();
   expect(subjects).toEqual(
     expect.arrayContaining([
@@ -125,7 +125,7 @@ test('BETA-E2E-01: apply, approve, join, entry survey, overdue, pause, answer, r
   await page.getByRole('radio', { name: 'A minor inconvenience' }).check();
   await page.getByRole('textbox', { name: /got in the way most/ }).fill('Nothing yet');
   await page.getByRole('button', { name: 'Send answers' }).click();
-  await expect(page.locator('header.topbar').getByRole('button', { name: /Analyze now/ })).toBeEnabled();
+  await expect(page.getByRole('banner').getByRole('button', { name: /Analyze now/ })).toBeEnabled();
 
   // The operator sees the team's surveys and usage.
   await loginAs(page, OPERATOR);

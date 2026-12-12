@@ -70,18 +70,21 @@ async function expectAccessible(page: Page) {
   expect(pairs.filter((p) => !KNOWN_LOW_CONTRAST.has(p.pair)), 'new low-contrast colors').toEqual([]);
 }
 
-test('A11Y-SNAP-01: the sidebar exposes every section as a named link', { tag: '@a11y' }, async ({ page }) => {
+test('A11Y-SNAP-01: the sidebar names the application and exposes every section as a named link', { tag: '@a11y' }, async ({ page }) => {
   await page.goto('/#/overview');
   await expect(page.getByRole('complementary')).toMatchAriaSnapshot(`
     - complementary:
-      - link /Project health/
-      - link /Backlog \\d+/
-      - link /Decisions \\d+/
-      - link /Drift/
-      - link /Impact analysis/
-      - text: Administration
-      - link /Settings/
-      - link /Audit log/
+      - text: DI Definition Quorum
+      - navigation "DI Definition":
+        - link "Project health"
+        - link /Backlog \\d+ stories and bugs/
+        - link /Decisions \\d+ open decisions/
+        - link "Drift"
+        - link "Impact analysis"
+      - navigation "Administration":
+        - text: Administration
+        - link "Settings"
+        - link "Audit log"
   `);
 });
 
