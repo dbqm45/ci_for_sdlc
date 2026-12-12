@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // packages/web/src/design/: a pinned copy of the suite's look (dbqm45/di-contract design/), never edited here.
 //
-// Today it serves only the suite's app switcher (contract 0.38.0, packages/web/src/components/SuiteSwitcher.tsx): the
-// tokens and the shared dis-* classes, the marks of the suite's applications and the grid icon. design/ has no version
-// of its own, so the pin (scripts/design-pin.json) names a commit of di-contract's main.
+// The whole web application's look (Q1 of the suite redesign): the tokens that packages/web/src/styles.css maps its
+// variables onto, the shared dis-* classes, Inter, the state icons and the marks of the suite's applications (also used
+// by the app switcher, packages/web/src/components/SuiteSwitcher.tsx). design/ has no version of its own, so the pin
+// (scripts/design-pin.json) names a commit of di-contract's main.
 //
 //   node scripts/sync-design.mjs sync  [--source DIR]   # copy the files from design/ of the pinned commit
 //   node scripts/sync-design.mjs check [--source DIR]   # compare; exit 1 with the differences (CI runs this)

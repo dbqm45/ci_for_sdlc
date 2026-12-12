@@ -1,9 +1,37 @@
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap');
+/*
+ * The suite's look (Q1 of the suite redesign, pdi docs/plan-redesign-suity.md §6.5), light only: the tokens come from
+ * the pinned copy of dbqm45/di-contract design/ (scripts/design-pin.json, never edited here). The variables below keep
+ * this stylesheet's names and point at the tokens; no colour is written out here, except the brand colours of the
+ * third-party logos (--src-jira, --src-confluence, --figma-*). The shared names (--font-sans, --muted, --ok and the
+ * --radius-* scale) are the tokens' own and are never redefined. Inter is served by this application (font-src 'self').
+ */
+@import url('./design/tokens.css');
+
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('./design/fonts/inter-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('./design/fonts/inter-latin-ext.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
+    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 
 :root {
   /* ---------- typography ---------- */
-  --font-sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --mono: var(--font-mono);
   --fs-h1: 32px;
   --fs-h2: 16px;
   --fs-h3: 14px;
@@ -25,54 +53,52 @@
   --lh-stat: 1.3;
 
   /* ---------- neutral palette ---------- */
-  --bg: #f4f4f5;
-  --panel: #ffffff;
-  --panel-2: #f4f4f5;
-  --panel-3: #fafafa;
-  --border: #e4e4e7;
-  --text: #18181b;
-  --text-2: #3f3f46;
-  --muted: #52525b;
-  --faint: #65656d;
-  --nav-hover-bg: #ebebed;
-  --on-accent: #ffffff;
+  --bg: var(--canvas);
+  --panel: var(--card);
+  --panel-2: var(--hover);
+  --panel-3: var(--frame);
+  --border: var(--line);
+  --text: var(--ink);
+  --text-2: var(--ink-2);
+  --faint: var(--muted);
+  --nav-hover-bg: var(--hover);
+  --on-accent: var(--card);
 
-  /* ---------- action color (brand) ---------- */
-  --act: #1e293b;
-  --act-hover: #0f172a;
-  --act-soft: #f1f5f9;
+  /* ---------- action and selection: the black primary button, violet for what is selected (suite rules 1 and 2) ---------- */
+  --act: var(--ink);
+  --act-hover: var(--ink-2);
+  --act-soft: var(--violet-soft);
   --accent: var(--act);
   --accent-hover: var(--act-hover);
   --accent-soft: var(--act-soft);
 
   /* ---------- status colors ---------- */
-  --ok: #067647;
-  --ok-solid: #12b76a;
-  --ok-soft: #dcfae6;
-  --ok-border: #abefc6;
-  --warn: #8a5a00;
-  --warn-solid: #f5b400;
-  --warn-soft: #fef4d4;
-  --warn-border: #f9e3a3;
-  --warn-tint: #fffbeb;
-  --warn-tint-border: #f6e6b0;
-  --bad: #b42318;
-  --bad-solid: #f04438;
-  --bad-soft: #fee4e2;
-  --bad-border: #fbcdc9;
-  --bad-tint: #fff6f5;
-  --info: #52525b;
-  --info-soft: #f4f4f5;
+  --ok-solid: var(--ok-dot);
+  --ok-soft: var(--ok-bg);
+  --ok-border: var(--ok-line);
+  --warn: var(--waiting);
+  --warn-solid: var(--waiting-dot);
+  --warn-soft: var(--waiting-bg);
+  --warn-border: var(--waiting-line);
+  --warn-tint: var(--waiting-bg);
+  --warn-tint-border: var(--waiting-line);
+  --bad: var(--problem);
+  --bad-solid: var(--problem-dot);
+  --bad-soft: var(--problem-bg);
+  --bad-border: var(--problem-line);
+  --bad-tint: var(--problem-bg);
+  --info: var(--neutral);
+  --info-soft: var(--neutral-bg);
 
   /* ---------- danger (risky action) ---------- */
-  --danger-text: #b42318;
-  --danger-border: #fbcdc9;
-  --danger-hover-bg: #fee4e2;
+  --danger-text: var(--problem);
+  --danger-border: var(--problem-line);
+  --danger-hover-bg: var(--problem-bg);
 
-  /* ---------- source brand colors ---------- */
+  /* ---------- the third-party logos' own brand colours (the only colours written out) ---------- */
   --src-jira: #0052cc;
   --src-confluence: #0052cc;
-  --src-decision: #71717a;
+  --src-decision: var(--muted);
   --figma-1: #0acf83;
   --figma-2: #a259ff;
   --figma-3: #f24e1e;
@@ -80,23 +106,19 @@
   --figma-5: #1abcfe;
 
   /* ---------- shape ---------- */
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-  --radius-2xl: 20px;
-  --radius: var(--radius-xl);
-  --radius-pill: 999px;
+  /* --radius-sm/md/lg/xl/pill are the tokens' (8/12/18/24/999 px); a card has the suite's --radius-lg */
+  --radius-2xl: var(--radius-xl);
+  --radius: var(--radius-lg);
 
-  --shadow-xs: 0 1px 2px rgba(24, 24, 27, 0.04);
-  --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.06);
-  --shadow-pop: 0 12px 32px -8px rgba(24, 24, 27, 0.18);
-  --shadow-rail: 16px 0 40px -12px rgba(24, 24, 27, 0.22);
+  --shadow-xs: var(--shadow-card);
+  --shadow-sm: var(--shadow-card);
+  --shadow-pop: var(--shadow-popover);
+  --shadow-rail: var(--shadow-popover);
   --shadow: var(--shadow-xs);
   --ring-inset: 0 0 0 1px var(--border);
 
-  --overlay-dim: rgba(24, 24, 27, 0.12);
-  --overlay-dim-strong: rgba(24, 24, 27, 0.45);
+  --overlay-dim: color-mix(in srgb, var(--ink) 12%, transparent);
+  --overlay-dim-strong: color-mix(in srgb, var(--ink) 45%, transparent);
 
   /* ---------- spacing scale ---------- */
   --sp-0: 0px;
@@ -121,15 +143,6 @@
   --avatar-size: 40px;
   --avatar-size-sm: 36px;
 
-  color-scheme: light;
-}
-
-:root[data-theme='dark'] {
-  /* Dark mode is temporarily disabled for this redesign: the roadmap only specifies
-     the light palette, and re-deriving a matching dark palette (neutral grays + -solid
-     status variants) is out of scope for this pass (see docs/redesign-roadmap.md, Otwarte kwestie).
-     This block intentionally mirrors the light tokens so data-theme="dark" is a no-op
-     rather than falling back to the old purple palette. */
   color-scheme: light;
 }
 
@@ -704,10 +717,13 @@ select,
 select.input {
   -webkit-appearance: none;
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717A' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  /* the arrow drawn from two gradients, so its colour is a token (an SVG in url() cannot read one) */
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
   background-repeat: no-repeat;
-  background-position: right 12px center;
-  background-size: 16px 16px;
+  background-position:
+    calc(100% - 19px) 55%,
+    calc(100% - 14px) 55%;
+  background-size: 5px 5px;
   padding-right: 36px;
 }
 textarea.input {
@@ -1063,8 +1079,7 @@ dialog.modal {
   overflow: auto;
 }
 dialog.modal::backdrop {
-  /* literal value: ::backdrop does not inherit custom properties in all browsers */
-  background: rgba(24, 24, 27, 0.45);
+  background: var(--overlay-dim-strong);
 }
 .modal-head {
   display: flex;
@@ -1555,7 +1570,7 @@ dialog.modal::backdrop {
   color: var(--bg);
   padding: var(--sp-5) var(--sp-7);
   border-radius: var(--radius-sm);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-popover);
   z-index: 50;
   max-width: 420px;
 }
@@ -1671,7 +1686,7 @@ dialog.modal::backdrop {
   padding: var(--sp-8);
 }
 .graph-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--overlay-dim-strong);
 }
 .graph-dialog .graph-canvas {
   margin-top: var(--sp-5);

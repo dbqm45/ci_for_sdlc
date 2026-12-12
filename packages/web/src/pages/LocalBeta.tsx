@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { inviteFromHash, localInfo, localLogin, localMails, moveClock, type LocalMail, type LocalPerson } from '../lib/localBeta';
+import { formatDateTime } from '../lib/dates';
 
 /**
  * The local beta walkthrough (docs/BETA-LOCAL.md), only when the server runs with CI_BETA_LOCAL=1 on loopback:
@@ -102,7 +103,7 @@ export function LocalMailbox() {
                   <span>
                     <strong>{m.subject}</strong> <span className="small muted">to {m.to.join(', ')}</span>
                   </span>
-                  <span className="small muted">{new Date(m.at).toLocaleString()}</span>
+                  <span className="small muted">{formatDateTime(m.at)}</span>
                 </button>
                 {open === m.id && <MailBody text={m.text} />}
               </li>
@@ -148,7 +149,7 @@ export function LocalBar({ offsetDays, now, onMoved }: { offsetDays: number; now
     <div className="local-bar" role="region" aria-label="Local walkthrough">
       <strong>Local beta</strong>
       <span>
-        {new Date(now).toLocaleString()} {offsetDays > 0 && <span className="muted">(+{offsetDays} days)</span>}
+        {formatDateTime(now)} {offsetDays > 0 && <span className="muted">(+{offsetDays} days)</span>}
       </span>
       {[
         ['+1 day', 1],

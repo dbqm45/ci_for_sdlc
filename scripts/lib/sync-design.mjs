@@ -5,7 +5,17 @@ import { dirname, join, relative, sep } from 'node:path';
 
 // The marks of the suite's applications: the file name is the client id in the suite's identity service.
 export const MARKS = ['di-admin', 'di-channels', 'di-decision', 'di-definition', 'di-quality', 'di-release', 'di-release-control', 'sprintdeck'];
-export const FILES = ['tokens.css', 'components.css', ...MARKS.map((m) => `marks/${m}.svg`), 'icons/grid.svg'];
+// The icons of the shared classes: the five states of dis-pill, the menu button on a phone and the app switcher's grid.
+export const ICONS = ['ok', 'progress', 'waiting', 'problem', 'neutral', 'menu', 'grid'];
+// Inter, served by this application (font-src 'self'); the @font-face rules are in packages/web/src/styles.css.
+export const FONTS = ['inter-latin.woff2', 'inter-latin-ext.woff2', 'OFL.txt'];
+export const FILES = [
+  'tokens.css',
+  'components.css',
+  ...MARKS.map((m) => `marks/${m}.svg`),
+  ...ICONS.map((i) => `icons/${i}.svg`),
+  ...FONTS.map((f) => `fonts/${f}`),
+];
 
 /** Validates the pin; throws naming the problem. */
 export function parseDesignPin(pin) {

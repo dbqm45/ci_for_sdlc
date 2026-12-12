@@ -4,6 +4,7 @@ import { api, currentUser, errMsg } from '../api';
 import { AUTO_CLOSE, pdiDecisionLabel } from '../lib/autoClose';
 import { askedLine, deferredLine, localDateTime, memberLine, originalLine, peopleLine, tomorrow } from '../lib/questions';
 import { CATEGORY_LABELS, Chevron, DIMENSION_LABELS, QuestionMark, SeverityBadge, Source, StatusIcon } from './ui';
+import { formatDateTime } from '../lib/dates';
 
 /** Finding → Explanation → Evidence → Question → Decision */
 export function FindingCard({ finding, decision, onChanged }: { finding: Finding; decision?: Decision; onChanged: () => void }) {
@@ -77,7 +78,7 @@ export function FindingCard({ finding, decision, onChanged }: { finding: Finding
           {decision && (
             <span className="small" style={{ color: 'var(--muted)' }}>
               {' '}
-              — {decision.decidedBy}, {new Date(decision.decidedAt).toLocaleString()}{' '}
+              — {decision.decidedBy}, {formatDateTime(decision.decidedAt)}{' '}
               <button className="btn ghost sm" onClick={async () => (await (decision.decisionType === AUTO_CLOSE ? api.reopenAutoClosed(decision.id) : api.reopen(decision.id))) && onChanged()}>
                 Re-open
               </button>
