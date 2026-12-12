@@ -92,21 +92,24 @@ test('A11Y-SNAP-02: the work item page keeps its heading, actions and sections',
   await page.goto('/#/item/PAY-123');
   await expect(page.getByRole('main')).toMatchAriaSnapshot(`
     - main:
-      - link "Backlog"
       - link "PAY-100"
       - heading "PAY-123 — Save payment method" [level=1]
+      - link "Open in Jira"
+      - button "Ask a question"
       - button /AI review/
       - button "Approve for implementation"
       - heading "Specification (Jira)" [level=2]
       - heading "Acceptance criteria" [level=3]
       - list
       - heading "Business rules" [level=3]
-      - button /Findings \\(\\d+\\)/
-      - button /Challenge this feature/
-      - button "States & journeys"
-      - button /Context/
-      - button /Claims/
-      - button /Drift/
+      - region "Analysis":
+        - button /Findings \\(\\d+\\)/
+        - button /Challenge this feature/
+        - button "States & journeys"
+        - button /Context/
+        - button /Claims/
+        - button /Drift/
+      - heading /Readiness/ [level=2]
   `);
 });
 

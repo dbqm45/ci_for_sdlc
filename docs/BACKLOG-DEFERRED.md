@@ -71,12 +71,15 @@ Lista propozycji, które świadomie odłożono, żeby o nich nie zapomnieć. Ka�
 
 ## Wygląd suity (Q1–Q4)
 
-- **Elementy planszy „AppDefinition” bez danych w aplikacji** — „Analyst” (osoba odpowiedzialna za historyjkę) i
-  akcja „Not a conflict” przy konflikcie. Ekran historyjki (Q3) pokaże je dopiero, gdy będą miały źródło w modelu;
-  do tego czasu są pominięte.
+- **Elementy planszy „AppDefinition” bez odpowiednika w aplikacji** — „Analyst” (osoba odpowiedzialna za historyjkę),
+  akcje „Not a conflict” i „Send to DI Decision” przy konflikcie oraz „Linked tests” w karcie gotowości jako osobny
+  wiersz. Ekran historyjki (Q3) pokaże je, gdy będą miały źródło w modelu (i, dla „Send to DI Decision”, zdarzenie w
+  kontrakcie); do tego czasu konflikt rozstrzyga się pytaniem pod ramką (decyzja, przyjęte ryzyko, „Not applicable”,
+  odłożenie), a testy kryteriów są w karcie „Acceptance criteria ↔ tests”. Sekcja planszy „Questions the team has not
+  asked” to w aplikacji zakładka *Challenge this feature* (DF1: struktura bez zmian).
 - **Sekcja „Connected” w menu (W7)** — dawna grupa *Sources* w menu bocznym pokazywała zawsze Jira, Confluence i Figmę,
   także niepodłączone, więc w Q2 zniknęła. Wróci jako „Connected” ze stanem z własnych danych, tylko dla
   administratorów, gdy interfejs dostanie ten stan (dziś ma go tylko `GET /api/suite/connections` dla konsoli).
-- **Szerokie tabele i zakładki na telefonie** są przycinane (`overflow-x: hidden` na treści), jak przed powłoką suity;
-  do poprawienia ekran po ekranie (zakładki historyjki w Q3).
+- **Szerokie tabele na telefonie** są przycinane (`overflow-x: hidden` na treści), jak przed powłoką suity; do
+  poprawienia ekran po ekranie. Zakładki historyjki zawijają się od Q3.
 - **Style inline** (`style={…}` w `packages/web/src`) — do zastąpienia klasami, potem CSP `style-src 'self'` (Q4).

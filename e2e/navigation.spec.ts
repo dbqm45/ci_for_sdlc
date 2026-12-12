@@ -40,11 +40,11 @@ test('NAV-04: an unknown address falls back to project health', async ({ page })
   await expect(heading1(page, 'Project health')).toBeVisible();
 });
 
-test('NAV-05: the breadcrumb leads from a story to its epic and back to the backlog', async ({ page }) => {
+test('NAV-05: the story leads to its epic, and the menu back to the backlog', async ({ page }) => {
   await page.goto('/#/item/PAY-123');
   await page.getByRole('main').getByRole('link', { name: 'PAY-100', exact: true }).click();
   await expect(heading1(page, 'PAY-100 — Saved Payment Methods')).toBeVisible();
 
-  await page.getByRole('main').getByRole('link', { name: 'Backlog', exact: true }).click();
+  await nav(page, /Backlog/).click();
   await expect(heading1(page, 'Backlog')).toBeVisible();
 });

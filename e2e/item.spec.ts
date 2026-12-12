@@ -128,3 +128,24 @@ test('ITM-09: an epic shows its release plan; a plan against the dependency orde
   await expect(card(page, 'Release plan').getByText('PAY-128 (R1) is blocked by PAY-125 (R2)')).toBeVisible();
   await expect(page.getByText('NOT READY').first()).toBeVisible();
 });
+
+test('ITM-10: a conflict between sources has its own frame with both sources and the question to decide', async ({ page }) => {
+  await page.goto('/#/item/CHK-201');
+  const conflict = card(page, 'Conflicting order timeout: 45 s vs 30 s');
+  await expect(conflict.getByText('“Order requests time out after 30 seconds.”')).toBeVisible();
+  await expect(conflict.getByText(/within 45 seconds/)).toBeVisible();
+  await expect(page.getByText('1 conflict', { exact: true })).toBeVisible();
+
+  await conflict.getByRole('button', { name: '30 s (as in Checkout API)' }).click();
+  await conflict.getByRole('button', { name: 'Record decision' }).click();
+  await expect(page.getByText('READY FOR IMPLEMENTATION', { exact: true })).toBeVisible();
+  await expect(conflict).toHaveCount(0);
+});
+
+test('ITM-11: "Ask a question" opens the findings and puts the cursor in the question field', async ({ page }) => {
+  await page.goto('/#/item/PAY-123');
+  await page.getByRole('button', { name: 'States & journeys' }).click();
+  await page.getByRole('button', { name: 'Ask a question' }).click();
+  await expect(page.getByRole('button', { name: /^Findings \(\d+\)$/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByPlaceholder('What should happen if…?')).toBeFocused();
+});
