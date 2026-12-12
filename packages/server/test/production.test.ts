@@ -9,6 +9,9 @@ describe('security headers', () => {
     expect(local['content-security-policy']).toContain("script-src 'self'");
     expect(local['content-security-policy']).toContain("frame-ancestors 'none'");
     expect(local['content-security-policy']).not.toMatch(/script-src[^;]*unsafe/);
+    // Q4 of the suite's look: no exception for styles either.
+    expect(local['content-security-policy']).toContain("style-src 'self';");
+    expect(local['content-security-policy']).not.toContain('unsafe');
     expect(local).toMatchObject({ 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY' });
     expect(local).not.toHaveProperty('strict-transport-security');
     expect(securityHeaders('https://quorum.example.com')['strict-transport-security']).toBe('max-age=31536000; includeSubDomains');

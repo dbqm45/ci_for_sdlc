@@ -92,6 +92,7 @@ Każdy obszar aplikacji ma własny plik w `e2e/` (ścieżki podobne są zgrupowa
 | `settings.spec.ts` | SET | test połączeń, reguły polityki, nazwa decydenta, równoczesna edycja |
 | `audit.spec.ts` | AUD | wpis zatwierdzenia, filtr rodzaju, szczegóły zmiany ustawień |
 | `accessibility.spec.ts` | A11Y | axe (WCAG 2 A/AA) na każdej stronie, migawki drzewa dostępności |
+| `csp.spec.ts` | CSP | każda strona, zakładki, graf i analiza wpływu pod nagłówkiem CSP serwera (`style-src 'self'`) bez naruszeń |
 | `visual.spec.ts` | VIS | zrzuty ekranu kluczowych stron (tylko w nocnym przebiegu, patrz niżej) |
 
 Testy dzielą jeden serwer, więc biegną po kolei; `e2e/support/helpers.ts` przed każdym testem przywraca czysty stan przez API.
@@ -262,6 +263,11 @@ jeden czarny przycisk zatwierdzenia. Konflikt źródeł (`CONFLICT` z co najmnie
 specyfikacją: źródła obok siebie z cytatem, pod nimi pytanie do rozstrzygnięcia; na liście *Findings* już go nie ma.
 Sekcje to ramki suity (`Frame`, `dis-frame`), zakładki to `dis-tab` (na telefonie się zawijają), a *Readiness* ma
 wiersz na wymiar z paskiem i ikoną stanu oraz listę źródeł. Testy: ITM-10, ITM-11, A11Y-SNAP-02.
+
+CSP (Q4) nie ma już wyjątku dla stylów: `style-src 'self'` (`packages/server/src/production.ts`). Style z
+`style={…}` Reacta działają, bo idą przez CSSOM, którego CSP nie obejmuje; interfejs nie pisze atrybutu `style` w HTML,
+elementu `<style>` ani surowego HTML (CSP-02, `packages/web/test/csp.test.ts`). CSP-01 (`e2e/csp.spec.ts`) przechodzi
+po stronach pod prawdziwym nagłówkiem i nie przechodzi przy żadnym naruszeniu.
 
 **Claude jako interfejs (MCP).** W Claude Code albo Claude Desktop można pytać o gotowość („Czy CHG-12 jest gotowe
 do implementacji i co je blokuje?”) obok serwerów MCP pdi i ShipScope: `packages/mcp` czyta REST API, tylko do odczytu.
