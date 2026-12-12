@@ -63,8 +63,8 @@ docker run --rm -v "$(pwd)":/zap/wrk:rw -t ghcr.io/zaproxy/zaproxy:stable \
   zap-api-scan.py -t https://<instancja-testowa>/api/openapi.json -f openapi -r api.html
 ```
 
-Oczekiwane: brak alertów **High**; **Medium** przejrzyj (część to znane kompromisy, np. `style-src 'unsafe-inline'`
-w CSP). Raporty (`baseline.html`, `api.html`) zachowaj poza repo; ustalenia wpisz w tabelę §2 i daj znać — poprawię.
+Oczekiwane: brak alertów **High**; **Medium** przejrzyj (część to znane kompromisy; od Q4 CSP nie ma już
+`style-src 'unsafe-inline'`). Raporty (`baseline.html`, `api.html`) zachowaj poza repo; ustalenia wpisz w tabelę §2 i daj znać — poprawię.
 
 | Data | Skan | Cel | Wynik | Kto |
 |---|---|---|---|---|

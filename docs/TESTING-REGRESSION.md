@@ -43,6 +43,11 @@ Pliki `e2e/*.spec.ts`, jeden na obszar aplikacji (tabela w README). Każdy test 
 - **Migawki drzewa dostępności** (`toMatchAriaSnapshot`, dopasowanie częściowe): menu boczne, strona elementu, stan projektu.
   Łapią zmiany struktury (zgubiony nagłówek, przycisk bez nazwy) bez kruchości pikseli.
 
+### Polityka treści (`e2e/csp.spec.ts`)
+- **CSP-01:** każda strona, zakładki historyjki, graf kontekstu i analiza wpływu pod nagłówkiem
+  `Content-Security-Policy` serwera (`style-src 'self'`, bez `'unsafe-inline'`); każde zdarzenie
+  `securitypolicyviolation` kończy test błędem. Nowa strona → dopisz ją także do `PAGES` w tym pliku.
+
 ### Regresja wizualna (`e2e/visual.spec.ts`, `@visual`)
 Zrzuty całych stron: overview, backlog, PAY-123, impact, settings, na czystym demo i w oknie 1440×900. Teksty zależne od zegara
 („Last analysis”, „Analyzed … in N ms”, „Approved …”) są zamaskowane, animacje i kursor wyłączone, tolerancja 1% pikseli.

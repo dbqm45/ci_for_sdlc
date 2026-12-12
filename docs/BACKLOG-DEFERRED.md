@@ -82,4 +82,6 @@ Lista propozycji, które świadomie odłożono, żeby o nich nie zapomnieć. Ka�
   administratorów, gdy interfejs dostanie ten stan (dziś ma go tylko `GET /api/suite/connections` dla konsoli).
 - **Szerokie tabele na telefonie** są przycinane (`overflow-x: hidden` na treści), jak przed powłoką suity; do
   poprawienia ekran po ekranie. Zakładki historyjki zawijają się od Q3.
-- **Style inline** (`style={…}` w `packages/web/src`) — do zastąpienia klasami, potem CSP `style-src 'self'` (Q4).
+- **Style inline** (`style={…}` w `packages/web/src`) — od Q4 nie przeszkadzają w CSP `style-src 'self'`: React ustawia je
+  przez CSSOM (`element.style`), którego CSP nie obejmuje (sprawdzają to CSP-01 i CSP-02). Zamiana na klasy to już
+  tylko porządek w kodzie (spójne odstępy z tokenów), do zrobienia przy okazji zmian danego ekranu, bez osobnego kroku.

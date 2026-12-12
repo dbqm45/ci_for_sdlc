@@ -8,15 +8,16 @@ import type { Pool } from 'pg';
 
 /**
  * Headers on every response. The UI loads only its own scripts and styles (Vite build) and `data:` images, so the
- * policy allows nothing else; inline `style` attributes (React) need `style-src 'unsafe-inline'`. HSTS only over
- * https, so local http keeps working.
+ * policy allows nothing else, `style-src` included (Q4): React sets `style={…}` through the CSSOM (`element.style`),
+ * which CSP does not govern, and the UI writes no `style` attribute in markup and no `<style>` element
+ * (packages/web/test/csp.test.ts; e2e CSP-01 fails on any violation). HSTS only over https, so local http keeps working.
  */
 export function securityHeaders(publicUrl: string): Record<string, string> {
   return {
     'content-security-policy': [
       "default-src 'self'",
       "script-src 'self'",
-      "style-src 'self' 'unsafe-inline'",
+      "style-src 'self'",
       "img-src 'self' data:",
       "font-src 'self'",
       "connect-src 'self'",
