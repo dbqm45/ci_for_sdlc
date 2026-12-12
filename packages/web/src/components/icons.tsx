@@ -101,26 +101,10 @@ export const ChevronIcon = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
   </Icon>
 );
 
-export const MenuIcon = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
-  <Icon {...p}>
-    <line x1="4" y1="7" x2="20" y2="7" />
-    <line x1="4" y1="12" x2="20" y2="12" />
-    <line x1="4" y1="17" x2="20" y2="17" />
-  </Icon>
-);
-
 export const CloseIcon = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
   <Icon {...p}>
     <path d="M6 6l12 12" />
     <path d="M18 6 6 18" />
-  </Icon>
-);
-
-export const PanelLeftIcon = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
-  <Icon {...p}>
-    <rect x="3" y="4" width="18" height="16" rx="2" />
-    <line x1="9" y1="4" x2="9" y2="20" />
-    <path d="m13 10 2 2-2 2" />
   </Icon>
 );
 
@@ -141,14 +125,6 @@ export const UserIcon = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
   <Icon {...p}>
     <circle cx="12" cy="8" r="4" />
     <path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" />
-  </Icon>
-);
-
-export const LogOutIcon = (p: SVGProps<SVGSVGElement> & { size?: number }) => (
-  <Icon {...p}>
-    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-    <path d="M16 17l5-5-5-5" />
-    <line x1="21" y1="12" x2="9" y2="12" />
   </Icon>
 );
 

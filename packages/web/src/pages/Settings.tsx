@@ -2,7 +2,7 @@ import type { AiEffort, AiProviderKind, ClaimPackId, Settings as SettingsData } 
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../App';
 import { api, currentUser, errMsg, setCurrentUser, type AiPlatformInfo, type AtlassianStatus } from '../api';
-import { Card, Sdot, SourceLogo, Spinner, StatusIcon } from '../components/ui';
+import { Card, SeverityBadge, SourceLogo, Spinner, StatusIcon } from '../components/ui';
 import { parseFigmaFileKey } from '../components/figmaFileKey';
 import { SparkleIcon, SyncIcon } from '../components/icons';
 import { WorkspaceAdmin } from '../components/WorkspaceAdmin';
@@ -351,10 +351,7 @@ export function Settings() {
               key={sev}
               label={
                 <span className="policy-label">
-                  <span className={`badge ${sev === 'critical' ? 'bad' : sev === 'warning' ? 'warn' : ''}`}>
-                    {sev === 'info' ? <span className="sdot sdot-info" aria-hidden="true" /> : <Sdot tone={sev === 'critical' ? 'bad' : 'warn'} />}
-                    {sev === 'critical' ? 'Critical' : sev === 'warning' ? 'Warning' : 'Info'}
-                  </span>
+                  <SeverityBadge severity={sev} />
                   findings
                 </span>
               }

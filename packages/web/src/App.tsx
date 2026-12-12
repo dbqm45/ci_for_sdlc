@@ -3,27 +3,12 @@ import { api, currentUser, currentWorkspace, loginUrl, SUITE_LOGIN_URL, readToke
 import { disabledReason, loginErrorFrom, offersSuiteLogin, roleLabel, showLogin, startWorkspace, type Me } from './lib/account';
 import { WorkspaceSelect } from './components/WorkspaceSelect';
 import { hashPath, parseHashPath } from './lib/workspace';
-import { ago, Sdot, Source, Spinner } from './components/ui';
-import {
-  ActivityIcon,
-  ChevronIcon,
-  CircleCheckIcon,
-  ClockIcon,
-  CloseIcon,
-  FileTextIcon,
-  GitCompareIcon,
-  ListIcon,
-  LogOutIcon,
-  MenuIcon,
-  PanelLeftIcon,
-  RefreshIcon,
-  SettingsIcon,
-  TargetIcon,
-  UserIcon,
-} from './components/icons';
-import { disclosureReducer } from './lib/disclosure';
+import { ago, Spinner, StatusPill } from './components/ui';
+import { ActivityIcon, CircleCheckIcon, ClockIcon, FileTextIcon, GitCompareIcon, ListIcon, RefreshIcon, SettingsIcon, TargetIcon, UserIcon } from './components/icons';
+import { SuiteIcon } from './components/suiteIcons';
 import { subscribeEvents } from './lib/sse';
-import { trapTabKey } from './lib/focusTrap';
+import { APP_NAME, initials, pageLabel, PRODUCT_NAME, tabTitle } from './lib/shell';
+import mark from './design/marks/di-definition.svg?url';
 import { Overview } from './pages/Overview';
 import { Backlog } from './pages/Backlog';
 import { ItemPage } from './pages/ItemPage';
@@ -95,145 +80,63 @@ const ADMIN = [
   { path: '/audit', label: 'Audit log', Icon: FileTextIcon },
 ];
 
-/** Quorum brand mark — three arcs around a dot, per docs/redesign-roadmap.md. */
-function BrandMark({ size = 20 }: { size?: number }) {
+/** The application's tile: the suite's mark of DI Definition, its name and, under it, the product's (W8). */
+function AppTile({ sub }: { sub: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-      <path d="M17.74 6.15A10 10 0 0 1 25.40 19.42" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" />
-      <path d="M23.66 22.43A10 10 0 0 1 8.34 22.43" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" />
-      <path d="M6.60 19.42A10 10 0 0 1 14.26 6.15" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" />
-      <circle cx="16" cy="16" r="3" fill="#fff" />
-    </svg>
+    <>
+      <span className="dis-mark-tile">
+        <img src={mark} alt="" />
+      </span>
+      <span className="dis-sidebar__app-text">
+        <span className="dis-sidebar__app-name">{APP_NAME}</span>
+        <span className="dis-sidebar__app-code">{sub}</span>
+      </span>
+    </>
   );
 }
 
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0];
-  if (!first) return '?';
-  if (parts.length === 1) return first.slice(0, 2).toUpperCase();
-  const last = parts[parts.length - 1] ?? first;
-  return (first.charAt(0) + last.charAt(0)).toUpperCase();
-}
-
-/** Avatar button + dropdown menu. Open/close state and focus trap are shared,
- * framework-free building blocks tested in test/disclosure.test.ts and test/focusTrap.test.ts. */
-function AccountMenu({ navigate, me }: { navigate: (p: string) => void; me?: Me }) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const user = me?.user;
-  const name = user?.name ?? currentUser();
-
-  const close = useCallback(() => {
-    setOpen((o) => disclosureReducer(o, 'close'));
-    btnRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen((o) => disclosureReducer(o, 'escape'));
-        btnRef.current?.focus();
-        return;
-      }
-      if (wrapRef.current) trapTabKey(e, wrapRef.current);
-    };
-    const onClick = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('mousedown', onClick);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('mousedown', onClick);
-    };
-  }, [open]);
-
-  return (
-    <div className="account-menu-wrap" ref={wrapRef}>
-      <button
-        ref={btnRef}
-        className="avatar-btn"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => disclosureReducer(o, 'toggle'))}
-      >
-        {initials(name)}
-      </button>
-      {open && (
-        <div className="account-menu" role="menu">
-          <div className="account-menu-user">
-            <div className="avatar-btn" aria-hidden="true">
-              {initials(name)}
-            </div>
-            <div>
-              <div className="account-menu-user-name">{name}</div>
-              <div className="account-menu-role">{user ? roleLabel(user.role) : 'Recorded on decisions'}</div>
-            </div>
-          </div>
-          <div className="account-menu-divider" />
-          <button
-            role="menuitem"
-            className="account-menu-item"
-            onClick={() => {
-              navigate('/settings');
-              close();
-            }}
-          >
-            <UserIcon size={16} />
-            Account settings
-          </button>
-          <button
-            role="menuitem"
-            className="account-menu-item"
-            disabled={!user}
-            title={user ? undefined : 'No login system is configured yet'}
-            onClick={() => void api.logout().finally(() => location.reload())}
-          >
-            <LogOutIcon size={16} />
-            Log out
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Accounts mode without a session: logging in with Atlassian (or an invitation link), or through the suite when offered. */
+/**
+ * Accounts mode without a session (the suite's "Soft: logowanie" look, W12): through the suite when the server offers
+ * it, first and as the one black button, else with Atlassian; an invitation link leads here too.
+ */
 function LoginScreen({ suite }: { suite: boolean }) {
   const error = loginErrorFrom(location.search);
   const [betaOpen, setBetaOpen] = useState(false);
   useEffect(() => void api.betaInfo().then((b) => setBetaOpen(b.open)).catch(() => undefined), []);
+  useEffect(() => void (document.title = tabTitle('Sign in')), []);
   return (
-    <div className="login-screen">
-      <div className="card card-pad login-card">
-        <div className="brand-mark" style={{ width: 40, height: 40 }}>
-          <BrandMark size={24} />
-        </div>
-        <h1>Quorum</h1>
-        <p className="muted">Log in to see your team's product definition quality.</p>
-        {error && (
-          <div className="login-error" role="alert">
-            {error}
-          </div>
-        )}
-        <a className="btn primary" href={loginUrl()}>
-          Log in with Atlassian
-        </a>
-        {suite && (
-          <a className="btn" href={SUITE_LOGIN_URL}>
-            Log in with the suite
-          </a>
-        )}
-        {betaOpen && (
-          <p className="small muted">
-            New here? <a href="#/beta">Apply for the closed beta</a>
-          </p>
-        )}
+    <main className="dis-solo">
+      <div className="q-login-app">
+        <AppTile sub={`${PRODUCT_NAME} · product definition quality gate`} />
       </div>
-    </div>
+      <section className="dis-frame">
+        <div className="dis-card dis-card--pad-lg q-login-card">
+          <h1 className="dis-h2">Sign in</h1>
+          <p className="dis-muted">See your team's product definition quality.</p>
+          {error && (
+            <div className="dis-banner dis-banner--problem" role="alert">
+              <span className="dis-attn__icon dis-attn__icon--problem">
+                <SuiteIcon name="problem" />
+              </span>
+              <div className="dis-banner__text">{error}</div>
+            </div>
+          )}
+          {suite && (
+            <a className="dis-btn dis-btn--primary" href={SUITE_LOGIN_URL}>
+              Sign in with the suite
+            </a>
+          )}
+          <a className={suite ? 'dis-btn' : 'dis-btn dis-btn--primary'} href={loginUrl()}>
+            Sign in with Atlassian
+          </a>
+          {betaOpen && (
+            <p className="dis-muted">
+              New here? <a href="#/beta">Apply for the closed beta</a>
+            </p>
+          )}
+        </div>
+      </section>
+    </main>
   );
 }
 
@@ -245,12 +148,9 @@ export function App() {
   const [running, setRunning] = useState(false);
   const [toastMsg, setToastMsg] = useState<string>();
   const [version, setVersion] = useState(0);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [railExpanded, setRailExpanded] = useState(false);
-  const sidebarRef = useRef<HTMLElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const contentRef = useRef<HTMLElement>(null);
   const [demo, setDemo] = useState(false);
-  const menuBtnRef = useRef<HTMLButtonElement>(null);
 
   const toast = useCallback((m: string) => {
     setToastMsg(m);
@@ -324,33 +224,8 @@ export function App() {
     contentRef.current?.scrollTo?.({ top: 0 });
   }, [path]);
 
-  // Close the drawer/rail-overlay on route change, and whenever the matching
-  // breakpoint no longer applies (resize back to desktop).
-  useEffect(() => {
-    setDrawerOpen(false);
-  }, [path]);
-
-  const closeDrawer = useCallback(() => {
-    setDrawerOpen((o) => disclosureReducer(o, 'close'));
-    menuBtnRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        closeDrawer();
-        return;
-      }
-      if (sidebarRef.current) trapTabKey(e, sidebarRef.current);
-    };
-    document.addEventListener('keydown', onKey);
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
-    };
-  }, [drawerOpen, closeDrawer]);
+  // On a phone the menu folds (a checkbox, as the suite's shell has it); another page closes it.
+  useEffect(() => setMenuOpen(false), [path]);
 
   const refreshMe = useCallback(async () => {
     try {
@@ -366,6 +241,9 @@ export function App() {
   const analyzeBlocked = disabledReason(me, 'member') ?? betaBlockReason(me?.beta);
 
   const [section, param, focus] = path.split('/').filter(Boolean);
+  const label = pageLabel(section, param);
+  // The browser tab names the suite's application and the page (W8); the sign-in page sets its own.
+  useEffect(() => void (ready && (document.title = tabTitle(label))), [label, ready]);
   // The beta application form is public: no login, no workspace (docs/BETA-ENROLLMENT-PLAN.md).
   if (section === 'beta') return <BetaApply confirmToken={param === 'confirm' && focus ? focus : undefined} />;
   // The local walkthrough's own pages, and its login instead of Atlassian's (docs/BETA-LOCAL.md).
@@ -397,195 +275,154 @@ export function App() {
   const debt = analysis ? analysis.metrics.decisionDebt.critical + analysis.metrics.decisionDebt.important : 0;
   const activePath = section === 'item' ? '/backlog' : '/' + (section ?? 'overview');
 
-  const navLink = (n: { path: string; label: string; Icon: typeof ActivityIcon }, count?: number) => (
-    <a
-      key={n.path}
-      className={`nav-item ${activePath === n.path ? 'active' : ''}`}
-      href={`#${hashPath(n.path, ws)}`}
-      onClick={() => setDrawerOpen(false)}
-    >
-      <span className="nav-icon">
-        <n.Icon size={17} />
-      </span>
-      <span className="nav-label">{n.label}</span>
+  const navLink = (n: { path: string; label: string; Icon: typeof ActivityIcon }, count?: number, countLabel?: string) => (
+    <a key={n.path} className={`dis-snav ${activePath === n.path ? 'is-active' : ''}`} aria-current={activePath === n.path ? 'page' : undefined} href={`#${hashPath(n.path, ws)}`}>
+      <n.Icon size={20} />
+      <span className="dis-snav__label">{n.label}</span>
       {!!count && (
-        <span className="count">
-          <span className="count-text">{count}</span>
+        <span className="dis-count" title={countLabel && `${count} ${countLabel}`}>
+          {count}
+          {countLabel && <span className="dis-sr"> {countLabel}</span>}
         </span>
       )}
-      <span className="rail-tooltip">{n.label}</span>
     </a>
   );
 
-  const statusBadges = analysis && (
+  const statusPills = analysis && (
     <>
-      <span className="badge bad"><Sdot tone="bad" size="sm" />{analysis.counts.critical} critical</span>
-      <span className="badge warn"><Sdot tone="warn" size="sm" />{analysis.counts.needsAttention} need attention</span>
-      <span className="badge ok"><Sdot tone="ok" size="sm" />{analysis.counts.healthy} healthy</span>
+      <StatusPill state="problem">{analysis.counts.critical} critical</StatusPill>
+      <StatusPill state="waiting">{analysis.counts.needsAttention} need attention</StatusPill>
+      <StatusPill state="ok">{analysis.counts.healthy} healthy</StatusPill>
     </>
   );
 
+  const user = me?.user;
+  const name = user?.name ?? currentUser();
   const sidebar = (
-    <aside className={`sidebar ${drawerOpen ? 'is-open' : ''} ${railExpanded ? 'is-expanded' : ''}`} ref={sidebarRef}>
-      <div className="brand">
-        <div className="brand-mark">
-          <BrandMark />
-        </div>
-        <div className="brand-text">
-          <strong className="brand-name">Quorum</strong>
-          <small className="brand-sub">Product definition quality gate</small>
-        </div>
-        <button className="btn ghost sm brand-close" aria-label="Close menu" onClick={closeDrawer}>
-          <CloseIcon size={18} />
-        </button>
+    <aside className="dis-sidebar">
+      <input type="checkbox" id="appMenu" className="dis-menu-toggle" checked={menuOpen} onChange={(e) => setMenuOpen(e.target.checked)} />
+      <div className="dis-sidebar__app">
+        <AppTile sub={PRODUCT_NAME} />
+        <label htmlFor="appMenu" className="dis-iconbtn dis-menu-button" title="Menu">
+          <SuiteIcon name="menu" size={20} />
+          <span className="dis-sr">Menu</span>
+        </label>
       </div>
-      <div className="sidebar-divider brand-divider" />
-      <div className="nav-section">Overview</div>
-      {NAV.map((n) =>
-        navLink(
-          n,
-          n.path === '/backlog'
-            ? analysis && analysis.counts.stories + analysis.counts.bugs
-            : n.path === '/decisions'
-              ? analysis && debt
-              : n.path === '/drift'
-                ? analysis && analysis.metrics.drift
-                : undefined,
-        ),
-      )}
-      <div className="nav-section">Administration</div>
-      {ADMIN.map((n) => navLink(n))}
-      {me?.user?.operator && navLink({ path: '/operator', label: 'Beta operator', Icon: UserIcon })}
-      {me?.beta?.startedAt && navLink({ path: '/survey', label: 'Beta surveys', Icon: FileTextIcon })}
-      <div className="sidebar-divider sources-divider" />
-      <div className="nav-section sources-group-label">Sources</div>
-      <div className="sources-group col">
-        {(['jira', 'confluence', 'figma'] as const).map((s) => (
-          <div key={s} className="source-row nav-item" style={{ cursor: 'default' }} title={s.charAt(0).toUpperCase() + s.slice(1)}>
-            <Source source={s} size={17} />
+      <div className="dis-menu">
+        <nav className="dis-sidebar__group" aria-label={APP_NAME}>
+          {NAV.map((n) =>
+            n.path === '/backlog'
+              ? navLink(n, analysis && analysis.counts.stories + analysis.counts.bugs, 'stories and bugs')
+              : n.path === '/decisions'
+                ? navLink(n, analysis && debt, 'open decisions')
+                : n.path === '/drift'
+                  ? navLink(n, analysis && analysis.metrics.drift, 'drift events')
+                  : navLink(n),
+          )}
+        </nav>
+        <div className="dis-sidebar__rule" />
+        <nav className="dis-sidebar__group" aria-label="Administration">
+          <div className="dis-sidebar__head">
+            <span className="dis-sidebar__label">Administration</span>
           </div>
-        ))}
+          {ADMIN.map((n) => navLink(n))}
+          {me?.user?.operator && navLink({ path: '/operator', label: 'Beta operator', Icon: UserIcon })}
+          {me?.beta?.startedAt && navLink({ path: '/survey', label: 'Beta surveys', Icon: FileTextIcon })}
+        </nav>
+        <div className="dis-sidebar__spacer" />
+        <div className="dis-sidebar__user">
+          <span className="dis-avatar dis-avatar--me" aria-hidden="true">
+            {initials(name)}
+          </span>
+          <span className="dis-sidebar__user-text">
+            <span className="dis-sidebar__user-name">{name}</span>
+            <span className="dis-sidebar__user-role">{user ? roleLabel(user.role) : 'Recorded on decisions'}</span>
+          </span>
+          {user && (
+            <button type="button" className="dis-btn dis-btn--ghost dis-btn--sm" onClick={() => void api.logout().finally(() => location.reload())}>
+              Sign out
+            </button>
+          )}
+        </div>
       </div>
-      <div className="spacer" />
-      <button
-        className="nav-expand-btn btn ghost sm"
-        aria-label={railExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
-        onClick={() => setRailExpanded((o) => disclosureReducer(o, 'toggle'))}
-      >
-        <PanelLeftIcon size={17} />
-      </button>
     </aside>
   );
 
   return (
     <Ctx.Provider value={ctx}>
-      <div className="shell">
-        {(drawerOpen || railExpanded) && (
-          <div
-            className={`scrim ${drawerOpen ? 'scrim-strong' : ''}`}
-            onClick={() => {
-              setDrawerOpen(false);
-              setRailExpanded(false);
-            }}
-          />
-        )}
+      <div className="dis-shell">
         {sidebar}
-        <div className="main">
-          <div className="mobile-topbar">
-            <div className="mobile-topbar-row">
-              <button
-                ref={menuBtnRef}
-                className="mobile-topbar-menu-btn"
-                aria-label="Open menu"
-                aria-controls="sidebar"
-                aria-expanded={drawerOpen}
-                onClick={() => setDrawerOpen((o) => disclosureReducer(o, 'toggle'))}
-              >
-                <MenuIcon size={20} />
-              </button>
-              <div className="mobile-topbar-brand">
-                <div className="brand-mark" style={{ width: 28, height: 28 }}>
-                  <BrandMark size={16} />
-                </div>
-                Quorum
-              </div>
-              <div className="grow" />
-              <SuiteSwitcher enabled={me?.mode === 'accounts' && !!me.user} />
-              <AccountMenu navigate={navigate} me={me} />
-            </div>
-            {analysis && (
-              <div className="mobile-status-row">
-                <div className="mobile-status-row-top">
-                  <WorkspaceSelect ws={ws} toast={toast} />
-                  <span className="topbar-project">
-                    Project: <strong>{analysis.project.name}</strong>
-                  </span>
-                  <span className="topbar-last-analysis">
-                    <ClockIcon size={13} />
-                    {ago(analysis.analyzedAt)}
-                  </span>
-                </div>
-                <div className="mobile-status-badges header-badges">{statusBadges}</div>
-                <button className="btn primary" onClick={runAnalysis} disabled={running || !!analyzeBlocked} title={analyzeBlocked}>
+        <div className="dis-main">
+          <div className="dis-page">
+            <header className="dis-topbar q-topbar">
+              <nav className="dis-crumbs" aria-label="Breadcrumb">
+                {APP_NAME}
+                <span className="dis-crumbs__sep" aria-hidden="true">
+                  /
+                </span>
+                <span title="Project">{analysis?.project.name ?? '…'}</span>
+                <span className="dis-crumbs__sep" aria-hidden="true">
+                  /
+                </span>
+                <span className="dis-crumbs__here" aria-current="page">
+                  {label}
+                </span>
+              </nav>
+              <div className="dis-topbar__right q-topbar__right">
+                <WorkspaceSelect ws={ws} toast={toast} />
+                {betaLabel(me?.beta) && (
+                  <StatusPill state={me?.beta?.status === 'ended' || me?.beta?.status === 'paused' ? 'problem' : me?.beta?.status === 'overdue' ? 'waiting' : 'neutral'}>
+                    {betaLabel(me?.beta)}
+                  </StatusPill>
+                )}
+                {analysis && <span className="q-topbar__pills">{statusPills}</span>}
+                <span className="q-topbar__analysis">
+                  <ClockIcon size={14} />
+                  <span className="q-topbar__analysis-label">Last analysis: </span>
+                  <strong>{ago(analysis?.analyzedAt)}</strong>
+                  {analysis && <span className="q-topbar__analysis-ms"> in {analysis.durationMs} ms</span>}
+                  {analysis?.ai.enabled && <span className="dis-tag">AI: {analysis.ai.model}</span>}
+                </span>
+                <button className={`dis-btn ${activePath === '/overview' ? 'dis-btn--primary' : ''}`} onClick={runAnalysis} disabled={running || !!analyzeBlocked} title={analyzeBlocked}>
                   {running ? <Spinner /> : <RefreshIcon size={16} />} Analyze now
                 </button>
+                <SuiteSwitcher enabled={me?.mode === 'accounts' && !!me.user} />
               </div>
+            </header>
+            {me?.local && (
+              <LocalBar
+                offsetDays={me.local.offsetDays}
+                now={me.local.now}
+                onMoved={() => {
+                  void refreshMe();
+                  void refresh();
+                }}
+              />
             )}
-          </div>
-          <header className="topbar">
-            <WorkspaceSelect ws={ws} toast={toast} />
-            {betaLabel(me?.beta) && <span className={`badge ${me?.beta?.status === 'ended' || me?.beta?.status === 'paused' ? 'bad' : me?.beta?.status === 'overdue' ? 'warn' : 'accent'}`}>{betaLabel(me?.beta)}</span>}
-            <div className="topbar-project">
-              Project: <strong>{analysis?.project.name ?? '…'}</strong>
-            </div>
-            <div className="grow" />
-            {analysis && <div className="row header-badges">{statusBadges}</div>}
-            <div className="topbar-last-analysis">
-              <ClockIcon size={14} />
-              <span className="topbar-last-analysis-label">Last analysis: </span>
-              <strong>{ago(analysis?.analyzedAt)}</strong>
-              {analysis && <span className="topbar-last-analysis-ms"> in {analysis.durationMs} ms</span>}
-              {analysis?.ai.enabled && <span className="badge accent">AI: {analysis.ai.model}</span>}
-            </div>
-            <button className="btn primary" onClick={runAnalysis} disabled={running || !!analyzeBlocked} title={analyzeBlocked}>
-              {running ? <Spinner /> : <RefreshIcon size={16} />} Analyze now
-            </button>
-            <SuiteSwitcher enabled={me?.mode === 'accounts' && !!me.user} />
-            <AccountMenu navigate={navigate} me={me} />
-          </header>
-          {me?.local && (
-            <LocalBar
-              offsetDays={me.local.offsetDays}
-              now={me.local.now}
-              onMoved={() => {
-                void refreshMe();
-                void refresh();
-              }}
-            />
-          )}
-          <main className="content" key={ws} ref={contentRef}>
-            {sampleDataNotice(me?.beta, demo, !disabledReason(me, 'admin')) && (
-              <div className="survey-banner" role="note">
-                <span>{sampleDataNotice(me?.beta, demo, !disabledReason(me, 'admin'))}</span>
-                {!disabledReason(me, 'admin') && (
-                  <a className="btn sm" href={`#${hashPath('/settings', ws)}`}>
-                    Connect Jira
+            <main className="dis-content q-content" key={ws} ref={contentRef}>
+              {sampleDataNotice(me?.beta, demo, !disabledReason(me, 'admin')) && (
+                <div className="survey-banner" role="note">
+                  <span>{sampleDataNotice(me?.beta, demo, !disabledReason(me, 'admin'))}</span>
+                  {!disabledReason(me, 'admin') && (
+                    <a className="btn sm" href={`#${hashPath('/settings', ws)}`}>
+                      Connect Jira
+                    </a>
+                  )}
+                </div>
+              )}
+              {surveyDueText(me?.beta, betaNow(me?.local)) && section !== 'survey' && (
+                <div className={`survey-banner ${me?.beta?.status === 'paused' ? 'is-paused' : ''}`} role="status">
+                  <span>
+                    {surveyDueText(me?.beta, betaNow(me?.local))} {me?.beta?.surveyDue?.kind === 'entry' && me.beta.status === 'active' && 'Analyses start once it is in.'}
+                  </span>
+                  <a className="btn sm primary" href={`#/survey/${me!.beta!.surveyDue!.id}`}>
+                    Fill in
                   </a>
-                )}
-              </div>
-            )}
-            {surveyDueText(me?.beta, betaNow(me?.local)) && section !== 'survey' && (
-              <div className={`survey-banner ${me?.beta?.status === 'paused' ? 'is-paused' : ''}`} role="status">
-                <span>
-                  {surveyDueText(me?.beta, betaNow(me?.local))} {me?.beta?.surveyDue?.kind === 'entry' && me.beta.status === 'active' && 'Analyses start once it is in.'}
-                </span>
-                <a className="btn sm primary" href={`#/survey/${me!.beta!.surveyDue!.id}`}>
-                  Fill in
-                </a>
-              </div>
-            )}
-            {page}
-          </main>
+                </div>
+              )}
+              {page}
+            </main>
+          </div>
         </div>
       </div>
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}

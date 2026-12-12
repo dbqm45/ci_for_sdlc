@@ -1,26 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import components from '../design/components.css?raw';
-import tokens from '../design/tokens.css?raw';
-import { appInitials, groupApps, isSuiteAppsList, markOf, safeAppUrl, scopedMenuCss, type SuiteApp, type SuiteAppsList } from '../lib/suiteApps';
+import { appInitials, groupApps, isSuiteAppsList, markOf, safeAppUrl, type SuiteApp, type SuiteAppsList } from '../lib/suiteApps';
 
 // The suite's app switcher (di-contract 0.38.0): a grid button opening the person's applications in the suite. Its look
-// is the pinned copy in ../design/ (scripts/sync-design.mjs), added to the page only when the menu shows.
+// is the pinned copy in ../design/ (scripts/sync-design.mjs), whose components.css styles.css imports for the whole app.
 const MARKS = import.meta.glob('../design/marks/*.svg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const LABEL = 'DI Suite applications';
-const STYLE_ID = 'suite-menu-style';
-
-function addMenuStyle() {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = scopedMenuCss(tokens, components);
-  document.head.appendChild(style);
-}
 
 /** design/icons/grid.svg, as the copy has it. */
 function GridIcon() {
   return (
-    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {[5, 12, 19].flatMap((cy) => [5, 12, 19].map((cx) => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="1.6" />))}
     </svg>
   );
@@ -61,9 +50,10 @@ function Tile({ app, current, note }: { app: SuiteApp; current: string; note?: s
 export function SuiteSwitcherMenu({ list, open, onToggle }: { list: SuiteAppsList; open: boolean; onToggle: (open: boolean) => void }) {
   const { mine, more } = groupApps(list);
   return (
-    <details className="dis-menu-pop suite-apps-menu" open={open} onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary className="suite-apps-button" aria-label={LABEL} title={LABEL}>
+    <details className="dis-menu-pop" open={open} onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="dis-iconbtn" title={LABEL}>
         <GridIcon />
+        <span className="dis-sr">{LABEL}</span>
       </summary>
       <div className="dis-switcher">
         <div className="dis-switcher__head">
@@ -109,7 +99,6 @@ export function SuiteSwitcher({ enabled }: { enabled: boolean }) {
       .then((res) => (res.ok ? res.json() : null))
       .then((v: unknown) => {
         if (!live || !isSuiteAppsList(v)) return;
-        addMenuStyle();
         setList(v);
       })
       .catch(() => undefined);
@@ -132,7 +121,7 @@ export function SuiteSwitcher({ enabled }: { enabled: boolean }) {
 
   if (!list) return null;
   return (
-    <div className="suite-apps" ref={wrap}>
+    <div ref={wrap}>
       <SuiteSwitcherMenu list={list} open={open} onToggle={setOpen} />
     </div>
   );

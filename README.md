@@ -247,6 +247,14 @@ i nie definiują na nowo nazw wspólnych z suitą (`--muted`, `--ok`, `--radius-
 tylko przy kolorach marek Jira, Confluence i Figmy. Daty są po brytyjsku (`packages/web/src/lib/dates.ts`, `en-GB`:
 „10 Dec 2026, 14:05”). Pilnują tego testy LOOK-01…03 (`packages/web/test/look.test.ts`) i DATES-01.
 
+Powłoka (Q2) to `dis-shell` suity z `design/components.css`: menu boczne z kafelkiem „DI Definition”, pod nim
+„Quorum” (W8), sekcje bez zmian (DF1), na dole osoba z *Sign out*; pasek górny ze ścieżką *DI Definition / projekt /
+strona*, przestrzenią roboczą, stanami projektu, czasem analizy, *Analyze now* (czarny tylko na *Project health*,
+reguła jednego czarnego przycisku) i przełącznikiem aplikacji. Tytuł karty: „DI Definition — <strona>”, favikona to
+znak DI Definition. Na telefonie menu składa się pod przyciskiem (pole wyboru, bez skryptu). Stan zawsze jako pigułka
+z ikoną (`StatusPill` w `components/ui.tsx`, ikony z `design/icons/`), a ekran logowania ma wygląd „Soft: logowanie”
+(przez suitę pierwsze, gdy dostępne). Testy: SHELL-01…04, PILL-01…04, A11Y-SNAP-01.
+
 **Claude jako interfejs (MCP).** W Claude Code albo Claude Desktop można pytać o gotowość („Czy CHG-12 jest gotowe
 do implementacji i co je blokuje?”) obok serwerów MCP pdi i ShipScope: `packages/mcp` czyta REST API, tylko do odczytu.
 Konfiguracja: [`packages/mcp/README.md`](packages/mcp/README.md).
