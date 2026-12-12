@@ -9,6 +9,7 @@ import { WorkspaceAdmin } from '../components/WorkspaceAdmin';
 import { Members } from '../components/Members';
 import { atLeast, disabledReason } from '../lib/account';
 import { isSettingsConflict } from '../lib/settingsSave';
+import { formatDateTime } from '../lib/dates';
 
 const EFFORTS: readonly AiEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -560,7 +561,7 @@ function AtlassianConnect({ status, onChange, toast }: { status?: AtlassianStatu
       {status.connected && (
         <div className="small muted">
           Connected{status.connectedBy ? ` by ${status.connectedBy}` : ''}
-          {status.connectedAt ? ` on ${new Date(status.connectedAt).toLocaleString()}` : ''}. Jira and Confluence are read from {status.site?.url ?? 'the chosen site'}.
+          {status.connectedAt ? ` on ${formatDateTime(status.connectedAt)}` : ''}. Jira and Confluence are read from {status.site?.url ?? 'the chosen site'}.
         </div>
       )}
       {status.sites.length > 1 && (

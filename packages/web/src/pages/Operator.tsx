@@ -4,6 +4,7 @@ import { api, ApiError, errMsg, type AiBudgetRow, type BetaEnrollment, type Dele
 import { Card, DateTime } from '../components/ui';
 import { betaNow } from '../lib/localBeta';
 import { STATUS_LABEL, surveysSummary, usageLines, workspaceIdFrom, type UsageReport } from '../lib/beta';
+import { formatDate } from '../lib/dates';
 
 /**
  * The operator's panel at `#/operator` (docs/BETA-ENROLLMENT-PLAN.md): beta applications to approve or reject, and
@@ -252,8 +253,8 @@ export function Operator() {
                   <td className="small muted">
                     {e.endsAt ? (
                       <>
-                        ends {new Date(e.endsAt).toLocaleDateString()} ({e.daysLeft} days left)
-                        {e.pauseOn && <div>pauses {new Date(e.pauseOn).toLocaleDateString()}</div>}
+                        ends {formatDate(e.endsAt)} ({e.daysLeft} days left)
+                        {e.pauseOn && <div>pauses {formatDate(e.pauseOn)}</div>}
                         {e.pausedReason && <div>{e.pausedReason}</div>}
                       </>
                     ) : e.status === 'invited' ? (

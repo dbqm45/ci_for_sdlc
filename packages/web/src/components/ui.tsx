@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ArrowUpRightIcon, SearchIcon } from './icons';
+import { formatDate, formatTime } from '../lib/dates';
 
 export const DIMENSION_LABELS: Record<string, string> = {
   requirements: 'Requirements',
@@ -240,13 +241,13 @@ export function Stat({ label, value, sub, tone, tint }: { label: string; value: 
   );
 }
 
-/** `toLocaleString()` split into a date line + a small time line, used by every "When" table column. */
+/** The date line + a small time line (en-GB, `lib/dates.ts`), used by every "When" table column. */
 export function DateTime({ iso }: { iso: string }) {
   const d = new Date(iso);
   return (
     <span className="datetime">
-      <span className="date">{d.toLocaleDateString()}</span>
-      <span className="time">{d.toLocaleTimeString()}</span>
+      <span className="date">{formatDate(d)}</span>
+      <span className="time">{formatTime(d)}</span>
     </span>
   );
 }
@@ -278,7 +279,7 @@ export function ago(iso?: string): string {
   if (s < 60) return 'just now';
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return new Date(iso).toLocaleDateString();
+  return formatDate(iso);
 }
 
 export function Spinner() {

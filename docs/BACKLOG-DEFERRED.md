@@ -68,3 +68,13 @@ Lista propozycji, które świadomie odłożono, żeby o nich nie zapomnieć. Ka�
   publicznego. Do tego czasu tytuł sprawdza sam workflow, ale nie blokuje merge'a. Kroki: Settings → Rules → Rulesets
   → New branch ruleset → Include default branch → Require a pull request + Require status checks to pass
   (`conventional-commit`). Przy okazji: tylko *squash merging* z domyślnym komunikatem *Pull request title*.
+
+## Wygląd suity (Q1–Q4)
+
+- **Elementy planszy „AppDefinition” bez danych w aplikacji** — „Analyst” (osoba odpowiedzialna za historyjkę) i
+  akcja „Not a conflict” przy konflikcie. Ekran historyjki (Q3) pokaże je dopiero, gdy będą miały źródło w modelu;
+  do tego czasu są pominięte.
+- **Znak Quorum i favikona** (`App.tsx`, `index.html`) mają jeszcze kolory zapisane wprost; zmieni je powłoka suity
+  (Q2, nazwy W8 i znak DI Definition). Wtedy też menu aplikacji przestanie osobno wstawiać tokeny do `.dis-switcher`
+  (od Q1 są już globalne).
+- **Style inline** (`style={…}` w `packages/web/src`) — do zastąpienia klasami, potem CSP `style-src 'self'` (Q4).

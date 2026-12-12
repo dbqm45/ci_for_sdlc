@@ -77,7 +77,7 @@ i brak menu. Nie ma nowych zmiennych.
 Wygląd menu to przypięta kopia designu suity (`dbqm45/di-contract` `design/`) w `packages/web/src/design/`, nigdy
 nie edytowana tutaj: `scripts/design-pin.json` wskazuje commit, `node scripts/sync-design.mjs sync|check` ją kopiuje
 albo porównuje (CI uruchamia `check`). Tokeny są zawężone do okienka menu (`.dis-switcher`), bo część ich nazw
-(`--muted`, `--border`) to także tokeny Quorum. Testy: SA-01…05 (`suite-apps.test.ts`), SL-12…13, SW-01…07
+(`--muted`, `--border`) była też tokenami Quorum; od Q1 cała aplikacja stoi na tokenach suity (README, „Wygląd suity”). Testy: SA-01…05 (`suite-apps.test.ts`), SL-12…13, SW-01…07
 (`packages/web/test/suiteApps.test.ts`).
 
 ## Kryteria akceptacji (testy `packages/server/test/suite-login.test.ts`)

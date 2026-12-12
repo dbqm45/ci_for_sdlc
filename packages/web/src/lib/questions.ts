@@ -1,4 +1,5 @@
 import type { Finding, GroupMember } from '@ci/core';
+import { DATE_LOCALE } from './dates';
 
 /**
  * R1: questions people asked, as the item page shows them. The newest question comes first, above the rules'
@@ -13,7 +14,7 @@ export function orderFindings(list: readonly Finding[]): Finding[] {
 }
 
 /** A stored UTC time in the viewer's time zone (or the given one, for tests), date and time. */
-export const localDateTime = (iso: string, timeZone?: string, locale?: string): string =>
+export const localDateTime = (iso: string, timeZone?: string, locale: string = DATE_LOCALE): string =>
   new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', ...(timeZone && { timeZone }) }).format(new Date(iso));
 
 /** The line under a person's question: who asked and when, in the viewer's time zone, and whether it counts yet. */

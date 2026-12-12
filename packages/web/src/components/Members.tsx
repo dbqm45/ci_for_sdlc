@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, errMsg, type Invitation, type Member } from '../api';
 import { assignableRoles, canManage, roleLabel, type Role, type User } from '../lib/account';
 import { ago, Card } from './ui';
+import { formatDate } from '../lib/dates';
 
 /** Settings → Members (accounts mode, Admin and Owner): people, their roles, and one-time invitation links. */
 export function Members({ me, toast }: { me: User; toast: (m: string) => void }) {
@@ -151,7 +152,7 @@ export function Members({ me, toast }: { me: User; toast: (m: string) => void })
                   <td>{roleLabel(i.role)}</td>
                   <td>{i.email || <span className="muted">any e-mail</span>}</td>
                   <td className="small muted">
-                    by {i.invitedBy}, expires {new Date(i.expiresAt).toLocaleDateString()}
+                    by {i.invitedBy}, expires {formatDate(i.expiresAt)}
                   </td>
                   <td>
                     <button className="btn sm" onClick={() => void act(() => api.revokeInvitation(i.id), 'Invitation revoked')}>

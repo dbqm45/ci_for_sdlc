@@ -1,5 +1,9 @@
 # Quorum — redesign: zmiany do wdrożenia
 
+> **Zastąpiony.** Ten plan (paleta „graphite”) zastąpił plan redesignu suity w pdi
+> (`docs/plan-redesign-suity.md` §6.5, kroki Q1–Q4): wygląd DI Definition bierze się teraz z tokenów suity
+> (`packages/web/src/design/`). Dokument zostaje jako zapis wcześniejszych ustaleń.
+
 Oct 10, 2026 · @QuartMediaDropBox Db
 
 Aby aplikacja wyglądała jak plansze „(header + account)”, trzeba zmienić tokeny i style w `styles.css`, przebudować pasek boczny i nagłówek w `App.tsx` oraz wprowadzić drobne zmiany na dziewięciu ekranach. Układ stron zostaje bez zmian.

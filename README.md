@@ -238,6 +238,15 @@ packages/
 
 Szczegóły i mapowanie koncepcji produktu na kod: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+**Wygląd suity.** Interfejs ma wygląd Delivery Intelligence Suite (krok Q1 planu redesignu w pdi,
+`docs/plan-redesign-suity.md` §6.5), tylko jasny: `packages/web/src/styles.css` importuje przypięte tokeny
+(`packages/web/src/design/tokens.css`, kopia `dbqm45/di-contract` `design/`, nigdy edytowana tutaj;
+`scripts/design-pin.json`, `node scripts/sync-design.mjs sync|check`, CI uruchamia `check`) i fonty Inter z
+`design/fonts/` (bez Google Fonts, więc wystarcza `font-src 'self'`). Zmienne `:root` aplikacji tylko wskazują tokeny
+i nie definiują na nowo nazw wspólnych z suitą (`--muted`, `--ok`, `--radius-*`, …); kolor zapisany wprost zostaje
+tylko przy kolorach marek Jira, Confluence i Figmy. Daty są po brytyjsku (`packages/web/src/lib/dates.ts`, `en-GB`:
+„10 Dec 2026, 14:05”). Pilnują tego testy LOOK-01…03 (`packages/web/test/look.test.ts`) i DATES-01.
+
 **Claude jako interfejs (MCP).** W Claude Code albo Claude Desktop można pytać o gotowość („Czy CHG-12 jest gotowe
 do implementacji i co je blokuje?”) obok serwerów MCP pdi i ShipScope: `packages/mcp` czyta REST API, tylko do odczytu.
 Konfiguracja: [`packages/mcp/README.md`](packages/mcp/README.md).
