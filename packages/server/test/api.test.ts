@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_RELEASE, DEFAULT_STORY_SHAPE, DEMO_SCENARIOS, RULES } from '@ci/core';
+import { DEFAULT_RELEASE, DEFAULT_STORY_SHAPE, DEMO_SCENARIOS, RULES, parseAcceptanceCriteria } from '@ci/core';
 import { buildApp } from '../src/app.js';
 import { putSettings } from './helpers.js';
 
@@ -47,6 +47,13 @@ describe('API', () => {
     expect(body.children).toEqual([]);
     const graph = await json('GET', '/api/items/PAY-125/graph');
     expect(graph.body.nodes.length).toBeGreaterThan(3);
+  });
+
+  it('G4: the criteria of an item come numbered AC-1…AC-n, as tests name them, also when the source did not group them', async () => {
+    const { body } = await json('GET', '/api/items/PAY-124');
+    expect(body.source.acceptanceCriteria.length).toBeGreaterThan(0);
+    expect(body.source.acScenarios).toEqual(parseAcceptanceCriteria(body.source.acceptanceCriteria));
+    expect(body.source.acScenarios.map((s: { id: string }) => s.id)).toEqual(body.source.acScenarios.map((_: unknown, i: number) => `AC-${i + 1}`));
   });
 
   it('records a decision and re-analyzes', async () => {
