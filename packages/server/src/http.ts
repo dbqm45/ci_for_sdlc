@@ -80,11 +80,12 @@ const READ_POSTS = /^\/api(?:\/w\/[^/]+)?\/check$/;
 const isReadPost = (req: FastifyRequest) => req.method === 'POST' && READ_POSTS.test(routedPath(req.url));
 /**
  * Reads by a machine that signs each request with a secret it shares with this server (the suite console's connections
- * summary, suite-connections.ts). The route checks the signature itself, like the webhooks, so the guard asks for no
+ * summary, suite-connections.ts) or sends a suite service account's token (a story's criteria for DI Quality,
+ * suite-criteria.ts). The route checks the signature or the token itself, like the webhooks, so the guard asks for no
  * read token or session and no Host: the caller is a service, not a browser, and may use an internal address. Only GET
  * (and the HEAD Fastify adds to it); any other method goes through the guard as usual.
  */
-const MACHINE_READS = new Set(['/api/suite/connections']);
+const MACHINE_READS = new Set(['/api/suite/connections', '/api/suite/criteria']);
 const isMachineRead = (req: FastifyRequest) => (req.method === 'GET' || req.method === 'HEAD') && MACHINE_READS.has(routedPath(req.url));
 /** Accounts mode: reachable without a session, so a browser can log in. */
 const LOGIN_READS = new Set([...OPEN_READS, '/api/auth/login', '/api/auth/suite/login', '/api/auth/suite/callback']);
