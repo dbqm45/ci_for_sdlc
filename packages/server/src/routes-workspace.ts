@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { AUTO_CLOSE_DECISION_TYPE, acceptanceStats, activeDecisions, checkTask, type CheckTaskOptions, type IssueType, autoCloseDecision, DEMO_SCENARIOS, DEFAULT_MODELS, clearFigmaCache, errorMessage, impactAnalysis, recordDecision, withdrawDecision, type ActiveDecision, type HumanQuestion, type AnalysisResult, type DecisionEffect, type NewDecision, type WithdrawnDecision } from '@ci/core';
+import { AUTO_CLOSE_DECISION_TYPE, acceptanceStats, parseAcceptanceCriteria, activeDecisions, checkTask, type CheckTaskOptions, type IssueType, autoCloseDecision, DEMO_SCENARIOS, DEFAULT_MODELS, clearFigmaCache, errorMessage, impactAnalysis, recordDecision, withdrawDecision, type ActiveDecision, type HumanQuestion, type AnalysisResult, type DecisionEffect, type NewDecision, type WithdrawnDecision } from '@ci/core';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ConnectError, stateCookie, type ConnectConfig } from './connections.js';
 import { proposalEvent, recordAutoClose } from './auto-close.js';
@@ -118,7 +118,8 @@ export async function workspaceRoutes(app: FastifyInstance, { of, connect, check
     const children = result.items.filter((i) => i.epicKey === item.key || engine.state.context?.requirements.find((r) => r.key === i.key)?.parentKey === item.key);
     return {
       item,
-      source: req0,
+      // Criteria numbered AC-1…AC-n as tests name them (G4), also when the connector did not group them.
+      source: req0 && (req0.acScenarios ? req0 : { ...req0, acScenarios: parseAcceptanceCriteria(req0.acceptanceCriteria) }),
       children: children.map((c) => ({ key: c.key, type: c.type, title: c.title, health: c.health, healthStatus: c.healthStatus, readiness: c.readiness })),
       decisions: decisions.filter((d) => d.itemKey === item.key && d.status === 'active'),
       decisionHistory: decisions.filter((d) => d.itemKey === item.key && d.status !== 'active'),
