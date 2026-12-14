@@ -16,6 +16,7 @@ import { Alerts, databaseResponds, heartbeat } from './monitoring.js';
 import { LOCAL_PEOPLE, MemoryMailer, localBetaMode, shiftedClock } from './beta-local.js';
 import { PostHogSink, Usage, triggerOf, usageReport, type UsageEventName, type UsageSink } from './usage.js';
 import { SUITE_CALLBACK_PATH, SUITE_LOGIN_COOKIE, SuiteLogin, checkIssuer, suiteLoginConfig, type SuiteLoginConfig } from './suite-login.js';
+import { SUITE_CRITERIA_PATH, SUITE_CRITERIA_PER_MINUTE, ServiceTokenVerifier, TokenRefused, criteriaClients, criteriaOf, type Criterion } from './suite-criteria.js';
 import { CALLBACK_PATH, ConnectError, STATE_COOKIE, connectConfigFromEnv, cookieValue, stateCookie, type ConnectConfig } from './connections.js';
 import type { Engine } from './engine.js';
 import { PdiLink, pdiSignatureProblem, type PdiOptions } from './pdi.js';
@@ -56,6 +57,8 @@ export interface AppOptions {
   channels?: ChannelsOptions;
   /** The connections summary for the suite console (di-contract 0.29.0); defaults to CI_SUITE_CONNECTIONS_SECRET. */
   suiteConnections?: { secret?: string };
+  /** The applications whose suite service accounts may read a story's criteria (`CI_SUITE_CRITERIA_CLIENTS`). */
+  suiteCriteriaClients?: string[];
   /** Postgres instead of files (F5); defaults to CI_DATABASE_URL. Empty = files in `dataDir`. */
   databaseUrl?: string;
   /** Defaults to CI_AUTH_MODE: `token` (machines and loopback) or `accounts` (people log in with Atlassian). */
@@ -230,6 +233,8 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   if (suiteCfg) checkIssuer(suiteCfg.issuer);
   // The connections summary for the suite console (below); a secret that is too short stops the start.
   const suiteConnectionsKey = suiteConnectionsSecret(opts.suiteConnections ? { CI_SUITE_CONNECTIONS_SECRET: opts.suiteConnections.secret } : process.env);
+  // A story's criteria for DI Quality (src/suite-criteria.ts): only with the suite configured, checked by its own tokens.
+  const criteriaTokens = suiteCfg ? new ServiceTokenVerifier(suiteCfg, opts.suiteCriteriaClients ?? criteriaClients()) : undefined;
   const suiteLogin = accounts.enabled && suiteCfg ? new SuiteLogin(suiteCfg, connect.publicUrl) : undefined;
   // The app switcher's list (src/suite-apps.ts), only for people who log in through the suite.
   const suiteApps = suiteLogin ? (opts.suiteApps ?? new SuiteApps(suiteCfg!, { log: (reason) => app.log.warn(`The suite applications list is unavailable: ${reason}`) })) : undefined;
@@ -1457,6 +1462,54 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       const sources = await Promise.all(pdiWorkspaces().map((w) => readWorkspaceSources(w, connect.mode)));
       summary.connections = summarizeConnections(sources.map((s) => placesOf(s)), toolsUsed(serverFiles));
       return summary;
+    },
+  );
+
+  // A story's acceptance criteria for another suite application (step Q4 of DI Quality, src/suite-criteria.ts). A machine
+  // route like the one above: the guard lets it through (http.ts, MACHINE_READS) to its own check of a suite service
+  // account's token. Only the installation's suite organization and its workspaces; anything else is a 404.
+  const suiteCriteriaAllowed = applicationLimiter(SUITE_CRITERIA_PER_MINUTE, 60_000);
+  app.get<{ Querystring: { organization?: unknown; workspace?: unknown; key?: unknown } }>(
+    SUITE_CRITERIA_PATH,
+    { schema: { hide: true } },
+    async (req, reply): Promise<{ organization: string; workspace: string; key: string; type: string; title: string; url?: string; criteria: Criterion[] } | void> => {
+      if (!suiteCfg || !criteriaTokens) return notFound(req, reply);
+      if (!suiteCriteriaAllowed(req.ip, Date.now())) throw httpError(429, 'Too many requests from this client; try again in a minute.', { 'retry-after': '60' });
+      try {
+        await criteriaTokens.check(typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined);
+      } catch (e) {
+        if (e instanceof TokenRefused) throw httpError(e.status, e.message, e.status === 401 ? { 'www-authenticate': 'Bearer' } : undefined);
+        req.log.warn(`The suite's keys could not be read: ${e instanceof Error ? e.message : String(e)}`);
+        throw httpError(503, 'The suite identity service cannot be reached; try again later.', { 'retry-after': '60' });
+      }
+      const q = req.query;
+      const organization = typeof q.organization === 'string' ? q.organization : '';
+      const workspace = q.workspace === undefined ? DEFAULT_WORKSPACE : typeof q.workspace === 'string' ? q.workspace : '';
+      const key = typeof q.key === 'string' ? q.key : '';
+      if (!ORGANIZATION_PATTERN.test(organization)) throw httpError(400, 'organization must be a suite organization alias (a-z, 0-9 and -, at most 63 characters).');
+      if (!new RegExp(WORKSPACE_ID_PATTERN).test(workspace)) throw httpError(400, 'workspace must be a workspace id (a-z, 0-9 and -, at most 40 characters).');
+      if (key.length > 64 || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(key)) throw httpError(400, 'key must be a work item key such as PAY-123.');
+      reply.header('cache-control', 'no-store');
+      const w = organization === suiteCfg.organization ? pdiWorkspaces().find((x) => x.id === workspace) : undefined;
+      if (!w) throw httpError(404, `No workspace ${workspace} in the suite organization ${organization}.`);
+      try {
+        if (!w.engine.state.context) await ensure(w.engine);
+      } catch (e) {
+        req.log.warn(`Workspace ${w.id} could not be read for criteria: ${e instanceof Error ? e.message : String(e)}`);
+        throw httpError(503, 'The workspace cannot be read now; try again later.', { 'retry-after': '60' });
+      }
+      const item = w.engine.state.context?.requirements.find((r) => r.key === key);
+      if (!item) throw httpError(404, `No work item ${key} in workspace ${workspace}.`);
+      const base = connect.publicUrl?.replace(/\/+$/, '');
+      return {
+        organization,
+        workspace: w.id,
+        key: item.key,
+        type: item.type,
+        title: item.title,
+        ...(base && { url: `${base}/#${workspacePath(w.id === DEFAULT_WORKSPACE ? undefined : w.id)}/item/${encodeURIComponent(item.key)}` }),
+        criteria: criteriaOf(item),
+      };
     },
   );
 

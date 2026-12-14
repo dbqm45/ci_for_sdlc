@@ -21,6 +21,7 @@ const PUBLIC: Record<string, { status: number; why: string }> = {
   'POST /api/webhooks/pdi': { status: 404, why: 'pdi events: absent without the pdi link; with it, refused without the HMAC signature (pdi tests)' },
   'POST /api/webhooks/channels': { status: 404, why: 'questions from a chat app (DI Channels): absent without CI_CHANNELS_SIGNING_SECRET; with it, refused without the HMAC signature (channel-questions tests)' },
   'GET /api/suite/connections': { status: 404, why: 'the connections summary for the suite console (di-contract 0.29.0): absent without CI_SUITE_CONNECTIONS_SECRET; with it, refused without the HMAC signature (suite-connections tests)' },
+  'GET /api/suite/criteria': { status: 404, why: "a story's acceptance criteria for DI Quality: absent without the suite login settings; with them, refused without a suite service account's token with di-definition:items-reader (suite-criteria tests)" },
   'POST /api/webhooks/:source': { status: 401, why: 'source change notifications: refused without CI_WEBHOOK_SECRET' },
   'POST /api/w/:ws/webhooks/:source': { status: 401, why: 'the same, per workspace' },
 };
