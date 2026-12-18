@@ -61,8 +61,14 @@ function readHashRoute() {
 function useHashRoute(): [string, string, (p: string) => void] {
   const [route, setRoute] = useState(readHashRoute);
   useEffect(() => {
-    const on = () => setRoute(readHashRoute());
+    const on = () => {
+      const next = readHashRoute();
+      setRoute((prev) => (next.path === prev.path && next.ws === prev.ws ? prev : next));
+    };
     window.addEventListener('hashchange', on);
+    // The address may have changed between the first render and this effect (a link followed while the page loads):
+    // that hashchange had no listener yet, so read it again.
+    on();
     return () => window.removeEventListener('hashchange', on);
   }, []);
   return [route.path, route.ws, (p: string) => (location.hash = hashPath(p, currentWorkspace()))];

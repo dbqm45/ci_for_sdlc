@@ -113,7 +113,7 @@ export function Decisions() {
           <tbody>
             {log.length === 0 && <tr><td colSpan={6} className="empty">No decisions yet.</td></tr>}
             {[...log].reverse().map((d) => (
-              <tr key={d.id} style={d.status !== 'active' ? { opacity: 0.55 } : undefined}>
+              <tr key={d.id} className={d.status !== 'active' ? 'inactive' : undefined}>
                 <td className="small muted"><DateTime iso={d.decidedAt} /></td>
                 <td className="hide-sm"><a href={`#/item/${d.itemKey}`} className="key">{d.itemKey}</a></td>
                 <td className="small">{d.question}</td>

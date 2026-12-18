@@ -24,7 +24,7 @@ Kwarantanna (`@quarantine`) jest wyłączona z bramki PR, ale uruchamiana w prze
 | `npm run test:visual` | zrzuty ekranu (`playwright.visual.config.ts`) — tylko w obrazie Docker, patrz niżej |
 | `npm run test:contract` / `test:contract:update` | kontrakt OpenAPI / akceptacja zmiany kontraktu |
 | `npm run test:mutation` | Stryker na modułach krytycznych `core`, raport w `packages/core/reports/mutation/index.html` |
-| `TF_DIR=../tf npm run test:parity` | zgodność reguł STORY/AC z `requirements_lint.py` tf na zestawie wzorcowym pdi i historyjkach demo (plan G1/G2 §4.8); bez `TF_DIR` test jest pomijany. W przebiegu nocnym (job `parity`) z tf przypiętym w `TF_REF`. Różnica spoza listy `KNOWN` w `tf-parity.test.ts` oblewa test, a wyjątek, którego żadna historyjka już nie potrzebuje, też — wtedy usuń go z listy |
+| `TF_DIR=../tf npm run test:parity` | zgodność reguł STORY/AC z `requirements_lint.py` tf na zestawie wzorcowym pdi i historyjkach demo (plan G1/G2 §4.8); bez `TF_DIR` test jest pomijany. W przebiegu nocnym (job `parity`) z tf przypiętym w `TF_REF`; tf jest prywatne, więc checkout czyta je tokenem z sekretu `TF_READ_TOKEN` (fine-grained, tylko dbqm45/tf, Contents: read). Różnica spoza listy `KNOWN` w `tf-parity.test.ts` oblewa test, a wyjątek, którego żadna historyjka już nie potrzebuje, też — wtedy usuń go z listy |
 
 Zmienne środowiskowe e2e: `E2E_PORT` (domyślnie 4399), `E2E_BROWSERS`, `E2E_FAIL_ON_FLAKY=1` (test zielony dopiero
 po ponowieniu oblewa przebieg), `E2E_INCLUDE_QUARANTINE=1`, `PW_CHROMIUM_PATH` (własna binarka Chromium).
@@ -73,6 +73,11 @@ Stryker 10 mutuje moduły, od których zależy decyzja bramki: polityka, decyzje
 odcisk zmian (drift) i stany UI. Runner `command` uruchamia dla każdego mutanta `vitest run --no-isolate --maxWorkers=1`.
 Runner `@stryker-mutator/vitest-runner` 10 z Vitest 5 nie aktywuje mutantów i zgłasza fałszywe 0% — nie wracaj do niego
 bez sprawdzenia wyniku na jednym module (`npx stryker run --mutate src/guards.ts`).
+Stryker mutuje pliki `packages/core` na miejscu (`inPlace`), bez piaskownicy: w piaskownicy przepisuje `extends`
+w `tsconfig.json` przez API kompilatora, którego TypeScript 7 nie ma (`ts.parseConfigFileTextToJson is not a function`).
+Kopie oryginałów leżą w `.stryker-tmp` (Vitest je pomija) i wracają na koniec przebiegu, także po Ctrl+C. W trakcie
+nie uruchamiaj `npm run dev` ani e2e (serwer czyta źródła `core`); po przerwanym procesie (`kill -9`) przywróć pliki
+`git checkout packages/core/src`. Wróć do piaskownicy, gdy Stryker obsłuży TypeScript 7.
 Wynik jest wskaźnikiem jakości testów, nie celem: przeżyty mutant to brakujący przypadek testowy.
 Próg `break` jest ustawiony tuż pod zmierzonym wynikiem, żeby wynik nie spadał niezauważony.
 
