@@ -29,9 +29,11 @@ import {
   type SemanticOutput,
   type SemanticAnalyzer,
   type AiPrices,
+  type AiEffort,
   type TestCase,
 } from '@ci/core';
 import { BUDGET_PREFIX, budgeted, effectiveAi, type AiBudget, type AiPlatformConfig } from './ai-budget.js';
+import type { ModelChoice } from './suite-model.js';
 import { proposalEvent, recordAutoClose, type AutoCloseSink } from './auto-close.js';
 import type { AtlassianConnection } from './connections.js';
 import type { Principal } from './http.js';
@@ -81,6 +83,11 @@ export class Engine extends EventEmitter {
    * workspace's own AI settings are used as they are, without a limit.
    */
   aiPlatform?: { config?: AiPlatformConfig; budget?: AiBudget; workspace: string };
+  /**
+   * The organization's model from the suite (AN14, suite-model.ts); set by buildApp for the workspaces of the
+   * installation's suite organization. `env` = the organization set none, so the settings above apply.
+   */
+  suiteModel?: (effort?: AiEffort) => Promise<ModelChoice>;
   /**
    * Whether this workspace's settings may name files on the server (code reconstruction, test reports, OpenAPI). Off
    * when people log in (accounts mode): a team's Admin must not make the server read or list its disk (T9).
@@ -169,20 +176,24 @@ export class Engine extends EventEmitter {
   }
 
   /**
-   * The AI reviewer this workspace may use: the platform's model when there is one (T4), within its monthly limit;
-   * none when the workspace says `never` (it sends nothing to a model, the platform's AI included) or has no provider.
+   * The AI reviewer this workspace may use: the organization's model from the suite when it set one (AN14,
+   * suite-model.ts; no platform limit, the organization pays its gateway), else the platform's model when there is one
+   * (T4), within its monthly limit; none when the workspace says `never` (it sends nothing to a model, the suite's and
+   * the platform's AI included) or has no provider. `note` says why there is no reviewer when the suite's model is off.
    */
-  aiAnalyzer(settings: Settings): { analyzer?: SemanticAnalyzer; prices: AiPrices } {
+  async aiAnalyzer(settings: Settings): Promise<{ analyzer?: SemanticAnalyzer; prices: AiPrices; source: 'suite' | 'own'; note?: string }> {
     const platform = this.aiPlatform;
     const prices = platform?.config?.prices ?? {};
-    if (settings.ai.runOn === 'never') return { prices };
+    if (settings.ai.runOn === 'never') return { prices, source: 'own' };
+    const suite = await this.suiteModel?.(settings.ai.effort);
+    if (suite?.source === 'suite') return 'analyzer' in suite ? { analyzer: suite.analyzer, prices: {}, source: 'suite' } : { prices: {}, source: 'suite', note: suite.note };
     const own = createSemanticAnalyzer(effectiveAi(settings.ai, platform?.config), {
       anthropicApiKey: process.env.ANTHROPIC_API_KEY,
       openaiApiKey: process.env.OPENAI_API_KEY,
       azureOpenaiApiKey: process.env.AZURE_OPENAI_API_KEY,
       customApiKey: process.env.CUSTOM_AI_API_KEY,
     });
-    return { analyzer: own && platform?.budget ? budgeted(own, platform.budget, platform.workspace, prices) : own, prices };
+    return { analyzer: own && platform?.budget ? budgeted(own, platform.budget, platform.workspace, prices) : own, prices, source: 'own' };
   }
 
   /** Serialized analysis run. `aiKeys` = items explicitly requested for AI review. */
@@ -200,7 +211,7 @@ export class Engine extends EventEmitter {
       const [context, stored, approvals, previous, humanQuestions, questionGroups, meToo] = await Promise.all([this.loadContext(settings), this.store.decisions().then(activeDecisions), this.store.approvals(), this.store.snapshot(), this.store.humanQuestions(), this.store.questionGroups(), this.store.meToo()]);
       const decisions = withRepoDecisions(stored, context);
 
-      const { analyzer, prices } = this.aiAnalyzer(settings);
+      const { analyzer, prices, note: aiNote } = await this.aiAnalyzer(settings);
       this.aiCache ??= await this.store.aiCache();
       const cacheSize = this.aiCache.size;
       const audits: Promise<void>[] = [];
@@ -269,6 +280,8 @@ export class Engine extends EventEmitter {
       }
       await Promise.all(audits);
       result = withBudgetNote(result);
+      // The organization's model is set but cannot be used now (no credential, model gone, suite unreachable): say so.
+      if (aiNote) result = { ...result, ai: { ...result.ai, errors: [...result.ai.errors, aiNote] } };
       if (this.aiCache.size !== cacheSize) await this.store.saveAiCache(this.aiCache);
 
       if (result.invalidatedApprovals?.length) {

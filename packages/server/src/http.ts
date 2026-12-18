@@ -85,8 +85,14 @@ const isReadPost = (req: FastifyRequest) => req.method === 'POST' && READ_POSTS.
  * read token or session and no Host: the caller is a service, not a browser, and may use an internal address. Only GET
  * (and the HEAD Fastify adds to it); any other method goes through the guard as usual.
  */
-const MACHINE_READS = new Set(['/api/suite/connections', '/api/suite/criteria']);
-const isMachineRead = (req: FastifyRequest) => (req.method === 'GET' || req.method === 'HEAD') && MACHINE_READS.has(routedPath(req.url));
+const MACHINE_READS = new Set(['/api/suite/connections', '/api/suite/criteria', '/api/suite/model-connection/models', '/api/suite/model-connection/status']);
+/**
+ * The console's check of the organization's model (suite-model.ts): a POST signed like the reads above, over its body
+ * too; it changes nothing here (one short request to the organization's gateway, nothing kept).
+ */
+const MACHINE_POSTS = new Set(['/api/suite/model-connection/check']);
+const isMachineRead = (req: FastifyRequest) =>
+  ((req.method === 'GET' || req.method === 'HEAD') && MACHINE_READS.has(routedPath(req.url))) || (req.method === 'POST' && MACHINE_POSTS.has(routedPath(req.url)));
 /** Accounts mode: reachable without a session, so a browser can log in. */
 const LOGIN_READS = new Set([...OPEN_READS, '/api/auth/login', '/api/auth/suite/login', '/api/auth/suite/callback']);
 

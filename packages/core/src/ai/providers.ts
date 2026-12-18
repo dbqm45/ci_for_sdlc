@@ -80,14 +80,19 @@ export function createSemanticAnalyzer(cfg: AiProviderConfig, secrets: AiSecrets
   }
 }
 
-class ClaudeAnalyzer implements SemanticAnalyzer {
+/** How a Claude analyzer reaches its model: one client, or a fresh one per call (a gateway's token may expire). */
+type ClaudeClient = Anthropic | (() => Promise<Anthropic>);
+
+export class ClaudeAnalyzer implements SemanticAnalyzer {
   readonly model: string;
   constructor(
-    readonly provider: 'anthropic' | 'bedrock',
+    readonly provider: string,
     private cfg: AiProviderConfig,
-    private client: Anthropic,
+    private client: ClaudeClient,
+    /** The model for short calls (a refinement question); default `model`. */
+    private fastModel?: string,
   ) {
-    this.model = cfg.model || DEFAULT_MODELS[provider];
+    this.model = cfg.model || DEFAULT_MODELS[cfg.provider];
   }
 
   async analyze(input: SemanticInput): Promise<SemanticOutput> {
@@ -96,14 +101,16 @@ class ClaudeAnalyzer implements SemanticAnalyzer {
   }
 
   async rephrase(input: RephraseInput): Promise<RephraseOutput> {
-    const { text, usage } = await this.call({ name: 'refinement_question', system: REPHRASE_SYSTEM_PROMPT, user: renderRephrasePrompt(input), schema: REPHRASE_SCHEMA as unknown as Record<string, unknown>, maxTokens: 1000 });
+    const { text, usage } = await this.call({ name: 'refinement_question', system: REPHRASE_SYSTEM_PROMPT, user: renderRephrasePrompt(input), schema: REPHRASE_SCHEMA as unknown as Record<string, unknown>, maxTokens: 1000 }, this.fastModel);
     return { ...parseRephraseOutput(text), usage };
   }
 
-  private async call(c: StructuredCall): Promise<{ text: string; usage: AiUsage }> {
-    const useFallback = this.provider === 'anthropic' && SERVER_FALLBACK_MODELS.has(this.model);
-    const response = await this.client.beta.messages.create({
-      model: this.model,
+  private async call(c: StructuredCall, model = this.model): Promise<{ text: string; usage: AiUsage }> {
+    // The server-side refusal fallback exists on the Claude API only; a gateway or Bedrock gets the plain request.
+    const useFallback = this.provider === 'anthropic' && SERVER_FALLBACK_MODELS.has(model);
+    const client = typeof this.client === 'function' ? await this.client() : this.client;
+    const response = await client.beta.messages.create({
+      model,
       max_tokens: c.maxTokens,
       system: c.system,
       messages: [{ role: 'user', content: c.user }],
@@ -118,13 +125,17 @@ class ClaudeAnalyzer implements SemanticAnalyzer {
   }
 }
 
-class OpenAICompatibleAnalyzer implements SemanticAnalyzer {
+/** Headers of an OpenAI-compatible call: fixed, or fresh per call (a gateway's token may expire). */
+type CallHeaders = Record<string, string> | (() => Promise<Record<string, string>>);
+
+export class OpenAICompatibleAnalyzer implements SemanticAnalyzer {
   readonly model: string;
   constructor(
     readonly provider: string,
     private cfg: AiProviderConfig,
     private url: string,
-    private headers: Record<string, string>,
+    private headers: CallHeaders,
+    private opts: { fastModel?: string; fetch?: typeof fetch } = {},
   ) {
     this.model = cfg.model || DEFAULT_MODELS[cfg.provider];
   }
@@ -136,17 +147,18 @@ class OpenAICompatibleAnalyzer implements SemanticAnalyzer {
   }
 
   async rephrase(input: RephraseInput): Promise<RephraseOutput> {
-    const { text, usage } = await this.call({ name: 'refinement_question', system: REPHRASE_SYSTEM_PROMPT, user: renderRephrasePrompt(input), schema: REPHRASE_SCHEMA as unknown as Record<string, unknown>, maxTokens: 1000 });
+    const { text, usage } = await this.call({ name: 'refinement_question', system: REPHRASE_SYSTEM_PROMPT, user: renderRephrasePrompt(input), schema: REPHRASE_SCHEMA as unknown as Record<string, unknown>, maxTokens: 1000 }, this.opts.fastModel);
     const out = parseRephraseOutput(text);
     return usage ? { ...out, usage } : out;
   }
 
-  private async call(c: StructuredCall): Promise<{ text: string; usage?: AiUsage }> {
-    const res = await fetch(this.url, {
+  private async call(c: StructuredCall, model = this.model): Promise<{ text: string; usage?: AiUsage }> {
+    const headers = typeof this.headers === 'function' ? await this.headers() : this.headers;
+    const res = await (this.opts.fetch ?? fetch)(this.url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...this.headers },
+      headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify({
-        model: this.model,
+        model,
         temperature: this.cfg.temperature ?? 0.2,
         messages: [
           { role: 'system', content: c.system },

@@ -179,9 +179,10 @@ export async function workspaceRoutes(app: FastifyInstance, { of, connect, check
       const audits: Promise<void>[] = [];
       let ai: CheckTaskOptions['ai'];
       if (b.ai) {
-        const { analyzer, prices } = engine.aiAnalyzer(settings);
-        const budget = engine.aiPlatform?.budget?.status(engine.aiPlatform.workspace);
+        const { analyzer, prices, source, note } = await engine.aiAnalyzer(settings);
+        const budget = source === 'own' ? engine.aiPlatform?.budget?.status(engine.aiPlatform.workspace) : undefined;
         if (settings.ai.runOn === 'never') notes.push('AI review skipped: this workspace sends nothing to a model (Settings → AI provider → Run semantic review: never).');
+        else if (note) notes.push(note);
         else if (!analyzer) notes.push('AI review skipped: no AI provider is configured for this workspace.');
         else if (budget?.exhausted) notes.push(`AI review skipped: ${BUDGET_PREFIX}.`);
         else

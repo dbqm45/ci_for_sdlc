@@ -48,3 +48,45 @@ Claude Sonnet z `usage.ts` ($2 / $10 za milion) to ok. $0,02–0,05. Limit $50 t
 miesięcznie; tryb „na żądanie” (domyślny) wysyła do modelu tylko historyjki, o które ktoś poprosił, a niezmienione
 historyjki biorą wynik z pamięci podręcznej. Rzeczywisty koszt na przestrzeń widać w panelu operatora (*AI limits*,
 *Usage*).
+
+## 4. Model organizacji z suity (AN14, kontrakt di-contract 0.40.0)
+
+Decyzja DS5: model dla aplikacji suity wskazuje **organizacja** — swój gateway albo API dostawcy; suita nie buduje
+bramy i nie trzyma klucza (DS2). Administrator organizacji ustawia połączenie w Admin Console DI Identity (strona
+*AI model*): adres bez `/v1`, sposób uwierzytelnienia, a z odczytanej listy model domyślny i opcjonalnie szybki.
+
+- **Odczyt.** DI Definition czyta połączenie swoim tokenem konta usługowego (`CI_SUITE_CLIENT_ID`, rola
+  `di-identity:model-connection-reader`): `GET <origin CI_SUITE_ISSUER>/api/suite/model-connection?organization=<CI_SUITE_ORGANIZATION>`,
+  trzyma je 5 minut (`packages/server/src/suite-model.ts`). 404 = organizacja nic nie ustawiła: zostaje to, co wyżej
+  (AI platformy albo ustawienia przestrzeni). Nieudany odczyt zostawia ostatnio znane połączenie; gdy nigdy się nie
+  udał, analiza idzie **bez AI** z informacją „AI review skipped…” — nic nie trafia do modelu, dopóki nie wiadomo,
+  który jest właściwy.
+- **Wywołanie.** Z połączeniem DI Definition sama woła gateway: protokół `anthropic` przez SDK Claude z adresem
+  gatewaya (bez zapasowego modelu po stronie API Claude, bez `ANTHROPIC_API_KEY` serwera), protokół `openai` przez
+  `POST <adres>/v1/chat/completions`. Uwierzytelnienie: `auth: suite_token` — token klienta modelu
+  `di-definition-model` (`CI_SUITE_MODEL_CLIENT_ID`, `CI_SUITE_MODEL_CLIENT_SECRET`: client_credentials, **bez żadnej
+  roli** w suicie, audience `di-model-gateway`; gateway sprawdza go kluczami JWKS suity i `azp`), nigdy token konta
+  usługowego DI Definition, który ma role w innych usługach; `auth: app_key` — klucz `CI_AI_GATEWAY_KEY` (jako
+  `Authorization: Bearer` i `x-api-key`), nigdy klucz dostawcy z ustawień.
+- **Bezpieczny fetch** (`packages/server/src/gateway-fetch.ts`): adres jest sprawdzany przy każdym żądaniu, po DNS —
+  tylko https; każdy adres z DNS musi być publiczny (także IPv4 w IPv6), chyba że `CI_AI_GATEWAY_ALLOW_PRIVATE=1`
+  (wtedy też http do `localhost`); połączenie idzie na sprawdzony adres (bez drugiego zapytania DNS); przekierowanie
+  nie jest śledzone; limity czasu i rozmiaru odpowiedzi (lista 10 s / 2 MB, sprawdzenie 55 s / 256 KB, analiza
+  10 min / 4 MB, także po rozpakowaniu).
+- **Bez limitu platformy.** Wywołania przez gateway organizacji nie liczą się do `CI_AI_MONTHLY_LIMIT_USD`: płaci
+  organizacja. Przestrzeń z „Run semantic review: never” dalej nie wysyła nic, także do modelu organizacji. Model
+  organizacji dotyczy tylko przestrzeni organizacji suity tej instalacji (pierwszej organizacji w trybie kont).
+- **AI wyłączone z powodem.** Gdy brakuje poświadczenia (`no_key`) albo modelu domyślnego nie ma już na liście
+  gatewaya (`model_not_listed`), analiza idzie bez AI, a wynik mówi dlaczego.
+- **Trasy konsoli** (tylko z `CI_SUITE_MODEL_SECRET`, inaczej 404): `GET /api/suite/model-connection/models`,
+  `POST /api/suite/model-connection/check` (treść `{ "model", "by": { "name", "id" } }`) i
+  `GET /api/suite/model-connection/status`, każda z `?organization=<alias>`, podpisane przez konsolę
+  `X-DI-Timestamp` i `X-DI-Signature: v1=<hex HMAC-SHA256(sekret, "<timestamp>.<METODA>.<ścieżka z zapytaniem>.<treść>")>`
+  (okno 5 minut, inaczej 401; 30 żądań na minutę z adresu; organizacja inna niż `CI_SUITE_ORGANIZATION` — 404).
+  Odpowiedzi to `$defs.listing`, `$defs.check` i `$defs.status` kontraktu; nic nie jest zapisywane, a przyczyny błędów
+  to stałe wartości `reason`, nigdy tekst gatewaya. Sekret po stronie DI Identity to `MODEL_SECRET_DI_DEFINITION`.
+
+Zmienne (wszystkie opcjonalne): `CI_SUITE_MODEL_SECRET` (≥ 32 znaki, inny niż `CI_SUITE_CONNECTIONS_SECRET`),
+`CI_SUITE_MODEL_CLIENT_ID` (domyślnie `<CI_SUITE_CLIENT_ID>-model`), `CI_SUITE_MODEL_CLIENT_SECRET`,
+`CI_AI_GATEWAY_KEY`, `CI_AI_GATEWAY_ALLOW_PRIVATE` (`1`/`0`). Testy: `packages/server/test/suite-model.test.ts`
+(fałszywy gateway i fałszywa usługa tożsamości, odpowiedzi sprawdzane ze schematem 0.40.0).
