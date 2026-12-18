@@ -57,7 +57,7 @@ export async function addQuestion(store: Store, engine: Engine, itemKey: string,
  */
 export async function suggestWording(store: Store, engine: Engine, questionId: string): Promise<QuestionRephrase | undefined> {
   const settings = await store.settings();
-  const { analyzer } = engine.aiAnalyzer(settings);
+  const { analyzer } = await engine.aiAnalyzer(settings);
   if (!analyzer?.rephrase) return undefined;
   const q = (await store.humanQuestions()).find((x) => x.id === questionId);
   if (!q || q.rephrase || q.wording !== undefined) return undefined;

@@ -22,6 +22,9 @@ const PUBLIC: Record<string, { status: number; why: string }> = {
   'POST /api/webhooks/channels': { status: 404, why: 'questions from a chat app (DI Channels): absent without CI_CHANNELS_SIGNING_SECRET; with it, refused without the HMAC signature (channel-questions tests)' },
   'GET /api/suite/connections': { status: 404, why: 'the connections summary for the suite console (di-contract 0.29.0): absent without CI_SUITE_CONNECTIONS_SECRET; with it, refused without the HMAC signature (suite-connections tests)' },
   'GET /api/suite/criteria': { status: 404, why: "a story's acceptance criteria for DI Quality: absent without the suite login settings; with them, refused without a suite service account's token with di-definition:items-reader (suite-criteria tests)" },
+  'GET /api/suite/model-connection/models': { status: 404, why: "the organization's model for the suite console (AN14, di-contract 0.40.0): absent without CI_SUITE_MODEL_SECRET or the suite login settings; with them, refused without the HMAC signature (suite-model tests)" },
+  'POST /api/suite/model-connection/check': { status: 404, why: 'the console checks a model of the organization gateway: the same secret and signature, over the body too (suite-model tests)' },
+  'GET /api/suite/model-connection/status': { status: 404, why: "whether DI Definition's AI is on for the suite console: the same secret and signature (suite-model tests)" },
   'POST /api/webhooks/:source': { status: 401, why: 'source change notifications: refused without CI_WEBHOOK_SECRET' },
   'POST /api/w/:ws/webhooks/:source': { status: 401, why: 'the same, per workspace' },
 };

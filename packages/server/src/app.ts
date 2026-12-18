@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import fastifyStatic from '@fastify/static';
 import fastifySwagger from '@fastify/swagger';
 import { existsSync } from 'node:fs';
-import { APPROVE_GATE, RULES, changeKeyOf, changeReadiness, mergeChangeReadiness, parseGateDecided, workspacePath, type AnalysisResult, type ChangeReadiness } from '@ci/core';
+import { APPROVE_GATE, RULES, isGatewayModel, type AiEffort, changeKeyOf, changeReadiness, mergeChangeReadiness, parseGateDecided, workspacePath, type AnalysisResult, type ChangeReadiness } from '@ci/core';
 import { Accounts, SESSION_COOKIE, LOGIN_COOKIE, type InvitedRole } from './accounts.js';
 import { ROLES, type Role } from './roles.js';
 import { BETA_REAL_DATA, BETA_REFERENCE, BETA_SOURCES, BetaEnrollments, CONFIRM_HOURS, applicationLimiter, betaView, entrySurveyPending, measured, statusAt, surveyStates, type BetaApplication, type BetaEnrollment } from './beta.js';
@@ -22,6 +22,7 @@ import type { Engine } from './engine.js';
 import { PdiLink, pdiSignatureProblem, type PdiOptions } from './pdi.js';
 import { SuiteDecisions, type SuiteDecisionsOptions } from './suite-decisions.js';
 import { SuiteApps } from './suite-apps.js';
+import { MODEL_PATH, SUITE_MODEL_PER_MINUTE, SuiteModel, isOrganization, isPerson, modelSignatureProblem, suiteModelSettings, type ModelChoice } from './suite-model.js';
 import { addQuestion, parseChannelQuestion, suggestWording, type ChannelsOptions } from './questions.js';
 import { ORGANIZATION_PATTERN, SUITE_CONNECTIONS_PATH, SUITE_CONNECTIONS_PER_MINUTE, contractTime, placesOf, readWorkspaceSources, suiteAppId, suiteConnectionsSecret, suiteSignatureProblem, summarizeConnections, toolsUsed, type ConnectionsSummary } from './suite-connections.js';
 import { actorOf, guardConfigFromEnv, httpError, notFound, registerGuards, registerProblemHandler, type GuardConfig } from './http.js';
@@ -71,6 +72,11 @@ export interface AppOptions {
   suite?: SuiteLoginConfig;
   /** The suite's app switcher (di-contract 0.38.0): the applications list; defaults to one made from `suite`. */
   suiteApps?: SuiteApps;
+  /**
+   * The organization's model from the suite (AN14 step 3, src/suite-model.ts); defaults to one made from `suite` and
+   * CI_SUITE_MODEL_* / CI_AI_GATEWAY_*; `false` = none (each workspace's own AI settings, as before).
+   */
+  suiteModel?: SuiteModel | false;
   /** Who gets the monitoring alerts (T6); defaults to CI_ALERT_EMAILS, else CI_OPERATOR_EMAILS. */
   alertEmails?: string[];
   /** The platform's AI and its limits (T4); defaults to CI_AI_PROVIDER and friends; `false` = none. */
@@ -181,6 +187,8 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     // People log in: a workspace's settings may not name files on the server (T9).
     w.engine.allowServerFiles = authMode !== 'accounts';
     if (aiPlatform) w.engine.aiPlatform = { config: aiPlatform, budget: aiBudget, workspace: w.id };
+    // AN14: the organization's model, for the workspaces of the installation's suite organization (decided at each call).
+    w.engine.suiteModel = (effort) => modelChoiceOf(w, effort);
     /** A2b: decided A2a steps go to pdi's registry as decision.recorded, with the item's CHG from its `change:` label. */
     w.sink = async (steps) => {
       if (!pdi.enabled) return;
@@ -238,6 +246,19 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   const suiteLogin = accounts.enabled && suiteCfg ? new SuiteLogin(suiteCfg, connect.publicUrl) : undefined;
   // The app switcher's list (src/suite-apps.ts), only for people who log in through the suite.
   const suiteApps = suiteLogin ? (opts.suiteApps ?? new SuiteApps(suiteCfg!, { log: (reason) => app.log.warn(`The suite applications list is unavailable: ${reason}`) })) : undefined;
+  // The organization's model (AN14 step 3, src/suite-model.ts): read from the suite, called through its gateway. Only with
+  // the suite configured; a short CI_SUITE_MODEL_SECRET, or one equal to the connections summary's, stops the start.
+  const suiteModel =
+    opts.suiteModel !== undefined
+      ? opts.suiteModel || undefined
+      : suiteCfg
+        ? new SuiteModel(suiteCfg, suiteModelSettings(process.env, suiteCfg.clientId), { log: (reason) => app.log.warn(`The organization's model is unavailable: ${reason}`) })
+        : undefined;
+  /** What an analysis in `w` uses: the organization's model only in the installation's suite organization (as pdiWorkspaces). */
+  function modelChoiceOf(w: Workspace, effort?: AiEffort): Promise<ModelChoice> {
+    if (!suiteModel || orgOf(w) !== (accounts.enabled ? accounts.homeOrgId : undefined)) return Promise.resolve({ source: 'env' });
+    return suiteModel.choice(effort);
+  }
 
   // The closed beta's applications and enrollments, beside the accounts (docs/BETA-ENROLLMENT-PLAN.md).
   const beta = new BetaEnrollments(storage.backend('_platform'), {
@@ -1512,6 +1533,61 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       };
     },
   );
+
+  // The organization's model for the suite's Admin Console (AN14 step 3, di-contract 0.40.0, src/suite-model.ts): read the
+  // gateway's model list, check a model, say whether DI Definition's AI is on. Machine routes like the two above (http.ts,
+  // MACHINE_READS and MACHINE_POSTS), signed by the console with CI_SUITE_MODEL_SECRET over the method, the path with its query and the
+  // raw body; without the secret they do not exist. Only the installation's suite organization; nothing is stored.
+  const suiteModelAllowed = applicationLimiter(SUITE_MODEL_PER_MINUTE, 60_000);
+  /** The installation's own AI (the platform's model, or a provider key), for the status when the organization set none. */
+  const ownAi = (): { model?: string } | undefined =>
+    aiPlatform ? { model: aiPlatform.provider.model } : ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'AZURE_OPENAI_API_KEY', 'CUSTOM_AI_API_KEY'].some((k) => process.env[k]) ? {} : undefined;
+  await app.register(async (scope) => {
+    scope.addContentTypeParser('application/json', { parseAs: 'string', bodyLimit: 4 * 1024 }, (_req, body, done) => done(null, body));
+    /** The signature, the limit and the organization; the organization when all hold, else the route answers itself. */
+    const admitted = async (req: FastifyRequest<{ Querystring: { organization?: unknown } }>, reply: FastifyReply): Promise<string | undefined> => {
+      const secret = suiteModel?.settings.secret;
+      if (!suiteModel || !secret) {
+        await notFound(req, reply);
+        return undefined;
+      }
+      if (!suiteModelAllowed(req.ip, Date.now())) throw httpError(429, 'Too many requests from this client; try again in a minute.', { 'retry-after': '60' });
+      const header = (name: string) => (typeof req.headers[name] === 'string' ? (req.headers[name] as string) : undefined);
+      const body = typeof req.body === 'string' ? req.body : '';
+      const problem = modelSignatureProblem(secret, header('x-di-timestamp'), req.method, req.url, body, header('x-di-signature'), new Date());
+      if (problem) throw httpError(401, problem);
+      const organization = req.query.organization;
+      if (!isOrganization(organization)) throw httpError(400, 'organization must be a suite organization alias (a-z, 0-9 and -, at most 63 characters).');
+      if (organization !== suiteModel.organization) throw httpError(404, `This installation is not linked to the suite organization ${organization}.`);
+      reply.header('cache-control', 'no-store');
+      return organization;
+    };
+    const answer = <T extends object>(v: T | { unavailable: number; message: string }): T => {
+      if ('unavailable' in v) throw httpError(v.unavailable, v.message, v.unavailable === 503 ? { 'retry-after': '60' } : undefined);
+      return v;
+    };
+    scope.get<{ Querystring: { organization?: unknown } }>(`${MODEL_PATH}/models`, { schema: { hide: true } }, async (req, reply) => {
+      if (!(await admitted(req, reply))) return reply;
+      return answer(await suiteModel!.list());
+    });
+    scope.post<{ Querystring: { organization?: unknown } }>(`${MODEL_PATH}/check`, { schema: { hide: true } }, async (req, reply) => {
+      if (!(await admitted(req, reply))) return reply;
+      let request: unknown;
+      try {
+        request = JSON.parse(typeof req.body === 'string' ? req.body : '');
+      } catch {
+        throw httpError(400, 'The body must be JSON: { "model": …, "by": { "name": …, "id": … } }.');
+      }
+      const r = request as { model?: unknown; by?: unknown } | null;
+      if (!r || typeof r !== 'object' || Array.isArray(r) || Object.keys(r).sort().join() !== 'by,model' || typeof r.model !== 'string' || !isGatewayModel(r.model) || !isPerson(r.by))
+        throw httpError(400, 'The body must be { "model": <a model id>, "by": { "name": …, "id": … } } and nothing else.');
+      return answer(await suiteModel!.check(r.model, r.by));
+    });
+    scope.get<{ Querystring: { organization?: unknown } }>(`${MODEL_PATH}/status`, { schema: { hide: true } }, async (req, reply) => {
+      if (!(await admitted(req, reply))) return reply;
+      return answer(await suiteModel!.status(ownAi()));
+    });
+  });
 
   // ------------------------------------------------------------------ web UI
   if (opts.webDir && existsSync(opts.webDir)) {

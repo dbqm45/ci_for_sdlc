@@ -27,7 +27,7 @@ const analyzer: SemanticAnalyzer = {
 
 beforeAll(async () => {
   ctx = await buildApp({ dataDir: dir });
-  vi.spyOn(ctx.engine, 'aiAnalyzer').mockImplementation(() => ({ analyzer, prices: {} }));
+  vi.spyOn(ctx.engine, 'aiAnalyzer').mockImplementation(async () => ({ analyzer, prices: {}, source: 'own' as const }));
 });
 afterAll(async () => {
   await ctx.app.close();
@@ -113,9 +113,9 @@ describe('suggested wording of a question (R2)', () => {
   });
 
   it('WRD-06: without an AI that rephrases nothing is sent and nothing is suggested', async () => {
-    vi.mocked(ctx.engine.aiAnalyzer).mockImplementation(() => ({ prices: {} }));
+    vi.mocked(ctx.engine.aiAnalyzer).mockImplementation(async () => ({ prices: {}, source: 'own' as const }));
     const { key, id } = await ask('what about refunds');
-    vi.mocked(ctx.engine.aiAnalyzer).mockImplementation(() => ({ analyzer, prices: {} }));
+    vi.mocked(ctx.engine.aiAnalyzer).mockImplementation(async () => ({ analyzer, prices: {}, source: 'own' as const }));
     expect(calls).toHaveLength(0);
     expect((await findingOf(key, id)).human.suggestion).toBeUndefined();
   });
