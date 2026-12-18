@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { DEFAULT_SETTINGS } from '../../packages/server/src/store.js';
 
 // Expected values come from the built-in demo workspace ("Checkout"): 4 epics, 10 stories and 1 bug,
 // 4 critical / 4 need attention / 3 healthy. Key items:
@@ -12,8 +13,10 @@ const APPROVABLE = ['PAY-123', 'CHK-201', 'CHK-204', 'PAY-125'];
 
 /**
  * Brings the shared server back to the pristine demo workspace. A demo reset alone keeps approvals,
- * decisions and settings, so those are undone first. History (audit, drift log, withdrawn decisions)
- * is append-only — assertions on it look for the newest matching entry.
+ * decisions and settings, so those are undone first: every setting a test may change (policy rules,
+ * the AC-001 format, the code and test-report integrations, names) goes back to its default.
+ * History (audit, drift log, withdrawn decisions) is append-only — assertions on it look for the
+ * newest matching entry.
  */
 export async function resetWorkspace(request: APIRequestContext) {
   const decisions = (await (await request.get('/api/decisions')).json()) as { id: string; status: string }[];
@@ -23,11 +26,19 @@ export async function resetWorkspace(request: APIRequestContext) {
   for (const key of APPROVABLE) await expect(await request.delete(`/api/items/${key}/approve`)).toBeOK();
 
   const res = await request.get('/api/settings');
-  const { settings } = (await res.json()) as { settings: { policy: { disabledRules: string[] } } };
-  if (settings.policy.disabledRules.length > 0) {
-    await expect(await request.put('/api/settings', { data: { policy: { disabledRules: [] } }, headers: { 'if-match': res.headers().etag ?? '' } })).toBeOK();
+  const { settings } = (await res.json()) as { settings: unknown };
+  // Saving writes an audit entry, so only when a test left a setting changed.
+  if (!matches(settings, DEFAULT_SETTINGS)) {
+    await expect(await request.put('/api/settings', { data: DEFAULT_SETTINGS, headers: { 'if-match': res.headers().etag ?? '' } })).toBeOK();
   }
   await expect(await request.post('/api/demo/reset')).toBeOK();
+}
+
+/** Whether every value in `expected` (recursively) equals the one in `actual`; extra keys in `actual` are ignored. */
+function matches(actual: unknown, expected: unknown): boolean {
+  if (expected === null || typeof expected !== 'object' || Array.isArray(expected)) return JSON.stringify(actual) === JSON.stringify(expected);
+  if (actual === null || typeof actual !== 'object') return false;
+  return Object.entries(expected).every(([k, v]) => matches((actual as Record<string, unknown>)[k], v));
 }
 
 /** Disables a policy rule through the API, as another user would. `resetWorkspace` enables it again. */
