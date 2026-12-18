@@ -104,11 +104,14 @@ jobs:
       TF_REF: 97bdef43a7ec852b9e2a29199874bba466ecb05c
     steps:
       - uses: actions/checkout@v7
+      # tf is private: GITHUB_TOKEN reads only this repository. TF_READ_TOKEN is a fine-grained token with
+      # Contents: read on dbqm45/tf alone (docs/TESTING-REGRESSION.md); without it the checkout fails as before.
       - uses: actions/checkout@v7
         with:
           repository: dbqm45/tf
           ref: ${{ env.TF_REF }}
           path: tf
+          token: ${{ secrets.TF_READ_TOKEN || github.token }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
