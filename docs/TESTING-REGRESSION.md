@@ -73,6 +73,11 @@ Stryker 10 mutuje moduły, od których zależy decyzja bramki: polityka, decyzje
 odcisk zmian (drift) i stany UI. Runner `command` uruchamia dla każdego mutanta `vitest run --no-isolate --maxWorkers=1`.
 Runner `@stryker-mutator/vitest-runner` 10 z Vitest 5 nie aktywuje mutantów i zgłasza fałszywe 0% — nie wracaj do niego
 bez sprawdzenia wyniku na jednym module (`npx stryker run --mutate src/guards.ts`).
+Stryker mutuje pliki `packages/core` na miejscu (`inPlace`), bez piaskownicy: w piaskownicy przepisuje `extends`
+w `tsconfig.json` przez API kompilatora, którego TypeScript 7 nie ma (`ts.parseConfigFileTextToJson is not a function`).
+Kopie oryginałów leżą w `.stryker-tmp` (Vitest je pomija) i wracają na koniec przebiegu, także po Ctrl+C. W trakcie
+nie uruchamiaj `npm run dev` ani e2e (serwer czyta źródła `core`); po przerwanym procesie (`kill -9`) przywróć pliki
+`git checkout packages/core/src`. Wróć do piaskownicy, gdy Stryker obsłuży TypeScript 7.
 Wynik jest wskaźnikiem jakości testów, nie celem: przeżyty mutant to brakujący przypadek testowy.
 Próg `break` jest ustawiony tuż pod zmierzonym wynikiem, żeby wynik nie spadał niezauważony.
 
