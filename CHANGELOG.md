@@ -4,6 +4,12 @@ Wszystkie istotne zmiany w aplikacji. Format według [Keep a Changelog](https://
 wersje według [Semantic Versioning](https://semver.org/lang/pl/). Najnowsza wersja jest na górze. Jak powstaje nowy
 wpis, opisuje [`docs/RELEASING.md`](docs/RELEASING.md).
 
+## [0.1.94] - 2026-12-20
+
+### Poprawione
+
+- make the nightly regression run pass again (#186)
+
 ## [0.1.93] - 2026-12-18
 
 ### Nowe
