@@ -1,6 +1,7 @@
 # DI Definition dla wielu firm (wielodostępność): plan
 
-Stan: 2026-12-24, plan przyjęty (decyzje 1–11 potwierdził właściciel 2026-12-24). Źródło: `dbqm45/pdi`
+Stan: 2026-12-24, plan przyjęty (decyzje 1–11 potwierdził właściciel 2026-12-24). Kroki 1–8 i 10 zrobione; krok 9
+czeka na di-contract i DI Decision. Źródło: `dbqm45/pdi`
 `docs/plan-pilot-uzytkownikow.md`, decyzja 5 (wielodostępność w każdej aplikacji, jedna instalacja, test izolacji w CI)
 i etap 1, punkt 4 (po Sprintdecku, DI Channels i DI Release Control). Wzór: `dbqm45/evdt-shipscope-flags` `docs/plan-wielodostepnosc.md`.
 
@@ -152,6 +153,7 @@ wszystkie bramki, a test „jedna organizacja działa jak dziś” (niżej) jest
    - Ustawienia pokazują stan wspólnych tokenów tylko organizacji domyślnej.
    - Testy: żaden wspólny token nie wychodzi z żądaniem innej organizacji (podstawione serwery Jiry, Figmy i AI zapisują
      nagłówki); adres repozytorium GitHuba widoczny tylko we własnej organizacji.
+   - Zrobione w PR 192.
 
 5. **pdi, decyzje i model AI organizacji.** Pliki: `pdi.ts`, `suite-decisions.ts`, `suite-model.ts`, `suite-apps.ts`,
    `app.ts`.
@@ -161,6 +163,7 @@ wszystkie bramki, a test „jedna organizacja działa jak dziś” (niżej) jest
    - Osobny `SuiteModel` na organizację ze wspólnymi limitami zapytań; `CI_AI_GATEWAY_KEY` tylko dla domyślnej.
    - Menu aplikacji i trasy konsoli odpowiadają dla każdej znanej organizacji; nieznana dostaje to, co dziś obca.
    - Testy: dwie organizacje z tym samym `CHG-1`, inny model w każdej, konsola widzi tylko połączenia pytanej organizacji.
+   - Zrobione w PR 194. Do kroku 9 kolejka innej organizacji leży w jej pierwszej przestrzeni i nie jest wysyłana.
 
 6. **Poświadczenia jednej organizacji.** Pliki: nowy `api-tokens.ts`, `http.ts`, `roles.ts`, `suite-criteria.ts`, `app.ts`,
    `routes-workspace.ts`, strona Settings, `packages/mcp/README.md`, [`TRUST.md`](TRUST.md).
@@ -172,6 +175,7 @@ wszystkie bramki, a test „jedna organizacja działa jak dziś” (niżej) jest
      (decyzja 8, P8).
    - Testy: token A nie czyta niczego z B, odebrany nie działa, przestrzeń innej organizacji w treści od DI Channels daje
      404 i nic nie zapisuje.
+   - Zrobione w PR 195.
 
 7. **Logowanie i sesja.** Pliki: `suite-login.ts`, `accounts.ts`, `app.ts`, `http.ts`, `roles.ts`, `contracts/openapi.json`.
    - `suiteClaims()` zwraca role w każdej organizacji tokenu (tylko poprawne aliasy). Bez członkostwa i bez roli w żadnej:
@@ -182,12 +186,14 @@ wszystkie bramki, a test „jedna organizacja działa jak dziś” (niżej) jest
      sesja jest już w innej. Ta wartość może tylko zablokować zmianę, nigdy nie wybiera organizacji.
    - Testy: SL-04, SL-09 i SL-10 zmieniają znaczenie (organizacja nie jest już bramką); trzy organizacje, w tym jedna bez
      roli; inna rola w każdej; 403 poza listą; Owner w jednej nie jest Ownerem w drugiej.
+   - Zrobione w PR 196 (wersja 0.5.0).
 
 8. **Przełącznik w interfejsie.** Pliki: `App.tsx`, nowy `components/OrganizationSwitcher.tsx`, `lib/account.ts`,
    `lib/workspace.ts`, `e2e/`.
    - Nazwa bieżącej organizacji i lista z rolą w każdej, obok menu suity, z klas `dis-*`. Po przełączeniu aplikacja wczytuje
      się od nowa w przestrzeni startowej, bez danych poprzedniej organizacji w pamięci.
    - Testy: przełączenie klawiaturą, axe, brak przełącznika przy jednej organizacji, e2e z dwiema.
+   - Zrobione w PR 197 (`e2e/organizations.spec.ts`).
 
 9. **Zdarzenia z organizacją.** Warunek: nowa wersja di-contract i DI Decision, które przyjmuje pole (niżej). Pliki:
    `packages/core/src/pdi.ts`, `pdi.ts`, `app.ts`, `scripts/pdi-contract.json`.
@@ -199,6 +205,7 @@ wszystkie bramki, a test „jedna organizacja działa jak dziś” (niżej) jest
     [`SUITE-LOGIN-PLAN.md`](SUITE-LOGIN-PLAN.md), [`DATA-DELETION.md`](DATA-DELETION.md), [`CHANNELS.md`](CHANNELS.md),
     [`DEPLOYMENT.md`](DEPLOYMENT.md): organizacje, role, tokeny, nowe znaczenie `CI_SUITE_ORGANIZATION`. Każdy wcześniejszy
     krok poprawia od razu to, co sam zmienia.
+    - Zrobione w PR tego kroku; `CHANNELS.md` opisywał już `organization` (krok 6), bez zmian.
 
 ## Testy
 
