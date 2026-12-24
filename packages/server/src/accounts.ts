@@ -471,6 +471,23 @@ export class Accounts {
     return { provider: 'atlassian', subject, name: str(json!.name) || subject, email: str(json!.email) };
   }
 
+  /** The account behind a session id as it is now, without counting as use of the session (an open event stream). */
+  current(id: string | undefined): Account | undefined {
+    if (!id) return undefined;
+    const hash = sha256(id);
+    return this.accountOf(this.sessions.find((x) => same(x.hash, hash)));
+  }
+
+  private accountOf(s: Session | undefined): Account | undefined {
+    if (!s) return undefined;
+    const now = Date.now();
+    const membership = this.membership(s.userId, s.orgId);
+    const user = this.users.find((u) => u.id === s.userId);
+    const expired = !this.cfg.sessionsNeverExpire && (now - Date.parse(s.lastSeenAt) > IDLE_MS || now - Date.parse(s.createdAt) > MAX_AGE_MS);
+    if (!membership || !user || expired) return undefined;
+    return { userId: user.id, name: user.name, email: user.email, role: membership.role, orgId: membership.orgId, operator: this.isOperator(user), ...(user.provider === 'suite' && { suiteSub: user.subject }) };
+  }
+
   /**
    * The account behind a session id, or undefined when it is unknown, expired or its person is no longer in the
    * organization it works in: a session never moves to another organization by itself.
@@ -481,10 +498,8 @@ export class Accounts {
     const s = this.sessions.find((x) => same(x.hash, hash));
     if (!s) return undefined;
     const now = Date.now();
-    const membership = this.membership(s.userId, s.orgId);
-    const user = this.users.find((u) => u.id === s.userId);
-    const expired = !this.cfg.sessionsNeverExpire && (now - Date.parse(s.lastSeenAt) > IDLE_MS || now - Date.parse(s.createdAt) > MAX_AGE_MS);
-    if (!membership || !user || expired) {
+    const account = this.accountOf(s);
+    if (!account) {
       await this.serial(() => this.dropSessions((x) => x === s));
       return undefined;
     }
@@ -492,7 +507,7 @@ export class Accounts {
       s.lastSeenAt = new Date(now).toISOString();
       await this.serial(() => this.backend.write('sessions.json', this.sessions));
     }
-    return { userId: user.id, name: user.name, email: user.email, role: membership.role, orgId: membership.orgId, operator: this.isOperator(user), ...(user.provider === 'suite' && { suiteSub: user.subject }) };
+    return account;
   }
 
   private isOperatorEmail(email: string) {

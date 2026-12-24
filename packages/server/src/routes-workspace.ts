@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { AUTO_CLOSE_DECISION_TYPE, acceptanceStats, parseAcceptanceCriteria, activeDecisions, checkTask, type CheckTaskOptions, type IssueType, autoCloseDecision, DEMO_SCENARIOS, DEFAULT_MODELS, clearFigmaCache, errorMessage, impactAnalysis, recordDecision, withdrawDecision, type ActiveDecision, type HumanQuestion, type AnalysisResult, type DecisionEffect, type NewDecision, type WithdrawnDecision } from '@ci/core';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Access } from './access.js';
 import { ConnectError, stateCookie, type ConnectConfig } from './connections.js';
 import { proposalEvent, recordAutoClose } from './auto-close.js';
 import { BUDGET_PREFIX, effectiveAi } from './ai-budget.js';
@@ -10,7 +11,7 @@ import { addQuestion, decideWording, mayDecideWording, suggestWording, type Word
 import { changeQuestionGroup, type GroupAction } from './question-groups.js';
 import { setMeToo } from './me-too.js';
 import { MUTATION, READ_POST, answerActionBody, checkBody, answerParams, approveBody, atlassianSiteBody, decisionBody, errors, humanQuestionBody, humanQuestionParams, idParams, meTooBody, meTooParams, questionGroupBody, questionGroupParams, impactQuery, itemKeyParams, settingsBody, withdrawBody, wordingActionBody } from './schemas.js';
-import { deepMerge, type Settings } from './store.js';
+import { deepMerge, type AuditEntry, type Settings } from './store.js';
 import type { Workspace } from './workspaces.js';
 
 /** Weak validator for optimistic concurrency on settings (API-07). */
@@ -80,9 +81,16 @@ export const withoutSecret = (url: string) => url.replace(/([?&]secret=)[^&]*/gi
 /** Who acted and how they were authorized, for audit entries. */
 export const who = (req: FastifyRequest, body?: { by?: string; decidedBy?: string } | null) => ({ actor: actorOf(req, body), via: req.principal ?? undefined });
 
+/**
+ * An entry about the operator's work for the installation, which names other organizations. Those from before the mark
+ * are known by their wording.
+ */
+const ofInstallation = (e: AuditEntry) => !!e.installation || (e.kind === 'member' && /^(Organization .* opened with workspace .*; Owner invited$|Beta (application from|invitation for|of) )/.test(e.summary));
+
 export interface WorkspaceRouteDeps {
   /** The workspace a request addresses (`default` under /api, `:ws` under /api/w/:ws). */
   of: (req: FastifyRequest) => Workspace;
+  access: Access;
   connect: ConnectConfig;
   /** Whether a client may run one more task pre-check now (POST /check); shared by every workspace. */
   checkAllowed: (client: string, now: number) => boolean;
@@ -95,7 +103,7 @@ export interface WorkspaceRouteDeps {
  * connections, drift, audit, demo, source webhooks and live updates. Registered under `/api` for `default` and under
  * `/api/w/:ws` for every workspace.
  */
-export async function workspaceRoutes(app: FastifyInstance, { of, connect, checkAllowed, background }: WorkspaceRouteDeps) {
+export async function workspaceRoutes(app: FastifyInstance, { of, access, connect, checkAllowed, background }: WorkspaceRouteDeps) {
   // ------------------------------------------------------------------ analysis
   app.get('/analysis', async (req) => {
     const { engine } = of(req);
@@ -476,7 +484,8 @@ export async function workspaceRoutes(app: FastifyInstance, { of, connect, check
   });
   app.get('/audit', async (req) => {
     const { store } = of(req);
-    return store.auditLog();
+    const entries = await store.auditLog();
+    return access.seesInstallation(req) ? entries : entries.filter((e) => !ofInstallation(e));
   });
   app.get('/ai/usage', async (req) => {
     const { store } = of(req);
@@ -659,19 +668,28 @@ export async function workspaceRoutes(app: FastifyInstance, { of, connect, check
 
   // ------------------------------------------------------------------ live updates (SSE)
   app.get('/events', (req, reply) => {
-    const { engine } = of(req);
+    const w = of(req);
+    const { engine } = w;
     reply.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     // Send the headers now: otherwise they wait for the first event or ping, and the client sees no connection until then.
     reply.raw.flushHeaders();
-    const send = (event: string) => (data: unknown) => reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    // Asked before every message: the person may have left the organization, or switched to another one, since.
+    const write = (text: string) => {
+      if (access.stillReads(req, w)) return void reply.raw.write(text);
+      stop();
+      reply.raw.end();
+    };
+    const send = (event: string) => (data: unknown) => write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     const onAnalysis = send('analysis');
     const onStatus = send('status');
     engine.on('analysis', onAnalysis);
     engine.on('status', onStatus);
-    const ping = setInterval(() => reply.raw.write(': ping\n\n'), 25_000);
-    req.raw.on('close', () => {
+    const ping = setInterval(() => write(': ping\n\n'), 25_000);
+    const stop = () => {
       clearInterval(ping);
       engine.off('analysis', onAnalysis);
       engine.off('status', onStatus);
-    });
-  });}
+    };
+    req.raw.on('close', stop);
+  });
+}

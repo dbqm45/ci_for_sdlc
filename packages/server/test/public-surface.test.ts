@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ADA, browser, fakeAtlassian, login, removeDir, startAccounts, tempDir, type App } from './accounts-helpers.js';
+import { ADA, browser, fakeAtlassian, login, removeDir, routesOf, startAccounts, tempDir, type App } from './accounts-helpers.js';
 
 /**
  * T9 (docs/SECURITY-REVIEW.md): what answers without a session in accounts mode, as production runs. Every route
@@ -28,21 +28,6 @@ const PUBLIC: Record<string, { status: number; why: string }> = {
   'POST /api/webhooks/:source': { status: 401, why: 'source change notifications: refused without CI_WEBHOOK_SECRET' },
   'POST /api/w/:ws/webhooks/:source': { status: 401, why: 'the same, per workspace' },
 };
-
-/** Every route from Fastify's route tree, as `METHOD /path` (HEAD and OPTIONS left out). */
-function routesOf(tree: string): string[] {
-  const out: string[] = [];
-  const stack: string[] = [];
-  for (const line of tree.split('\n')) {
-    const m = /^((?:│ {3}| {4})*)(?:├── |└── )(\S*)(?: \(([^)]*)\))?/.exec(line);
-    if (!m) continue;
-    const depth = m[1]!.length / 4;
-    stack.length = depth;
-    stack.push(m[2]!);
-    for (const method of (m[3] ?? '').split(', ').filter((x) => x && x !== 'HEAD' && x !== 'OPTIONS')) out.push(`${method} ${stack.join('')}`);
-  }
-  return out;
-}
 
 const fill = (path: string) => path.replace(':ws', 'default').replace(':source', 'jira').replace(/:[a-zA-Z]+/g, 'x').replace('*', 'index.html');
 

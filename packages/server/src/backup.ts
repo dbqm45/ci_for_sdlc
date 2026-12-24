@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { DEFAULT_WORKSPACE } from '@ci/core';
-import type { Storage } from './workspaces.js';
+import { DEFAULT_ORGANIZATION } from './backend.js';
+import { PLATFORM_SPACE, assignSpaces, spaceOwners, type Storage } from './workspaces.js';
 
 /**
  * Backups outside the hosting provider (T5, docs/BACKUPS.md). A backup is a logical export of every workspace read
@@ -11,8 +12,7 @@ import type { Storage } from './workspaces.js';
  * compressed and sealed with BACKUP_ENCRYPTION_KEY before it leaves the server.
  */
 
-/** The platform's own space (accounts, organizations, beta enrollments, usage), kept beside the workspaces. */
-export const PLATFORM_SPACE = '_platform';
+export { PLATFORM_SPACE } from './workspaces.js';
 
 /** How many entries a log may hold in a backup (the audit is append-only and can grow). */
 const MAX_LOG_ENTRIES = 1_000_000;
@@ -50,8 +50,10 @@ export async function backupSpaceIds(storage: Storage): Promise<string[]> {
 /** Reads every space into one backup. */
 export async function exportStorage(storage: Storage, at: Date): Promise<Backup> {
   const spaces: BackupSpace[] = [];
-  for (const id of await backupSpaceIds(storage)) {
-    const b = storage.backend(id);
+  const ids = await backupSpaceIds(storage);
+  const { owners } = await assignSpaces(storage);
+  for (const id of ids) {
+    const b = storage.backend(id, owners.get(id));
     const { documents, logs } = await b.names();
     const space: BackupSpace = { id, documents: {}, logs: {} };
     for (const name of documents) {
@@ -78,12 +80,19 @@ export function summarize(backup: Backup): BackupSummary {
  * written, so a restore never mixes with live data or runs twice.
  */
 export async function importBackup(storage: Storage, backup: Backup): Promise<void> {
+  const documentsOf = (id: string) => backup.spaces.find((s) => s.id === id)?.documents ?? {};
+  // Each space comes back to its organization, read from the backup's own lists.
+  const owners = spaceOwners({ orgs: documentsOf(PLATFORM_SPACE)['orgs.json'], workspaces: documentsOf(DEFAULT_WORKSPACE)['workspaces.json'] });
   for (const s of backup.spaces) {
-    const existing = await storage.backend(s.id).names();
-    if (existing.documents.length || existing.logs.length) throw new Error(`Space ${s.id} already has data in the target; nothing was restored.`);
+    for (const organization of new Set([DEFAULT_ORGANIZATION, owners.get(s.id)])) {
+      const existing = await storage.backend(s.id, organization).names();
+      if (existing.documents.length || existing.logs.length) throw new Error(`Space ${s.id} already has data in the target; nothing was restored.`);
+    }
   }
   for (const s of backup.spaces) {
-    const to = storage.backend(s.id);
+    const organization = owners.get(s.id) ?? DEFAULT_ORGANIZATION;
+    await storage.assign(s.id, organization);
+    const to = storage.backend(s.id, organization);
     await to.init();
     for (const [name, value] of Object.entries(s.documents)) await to.write(name, value);
     for (const [log, entries] of Object.entries(s.logs)) for (const e of entries) await to.append(log, e);

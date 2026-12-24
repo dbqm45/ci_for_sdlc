@@ -14,7 +14,7 @@ Wdrożenie: [`DEPLOYMENT.md`](DEPLOYMENT.md); plan: [`BETA-PLAN.md`](BETA-PLAN.m
   `deleted:<id>-<czas>`) nie trafiają do kopii.
 - **Dlaczego nie `pg_dump`:** tabele mają wymuszone zabezpieczenie na poziomie wierszy (`FORCE ROW LEVEL SECURITY`),
   więc rola aplikacji bez ustawionej przestrzeni nie widzi żadnego wiersza i `pg_dump` zrobiłby pustą kopię. Kopia
-  czyta więc każdą przestrzeń w jej własnym zakresie, tą samą rolą co aplikacja — nie potrzeba roli z `BYPASSRLS`.
+  czyta więc każdą przestrzeń w zakresie jej organizacji, tą samą rolą co aplikacja — nie potrzeba roli z `BYPASSRLS`.
 - **Szyfrowanie:** dokumenty zaszyfrowane kluczem `CI_ENCRYPTION_KEY` zostają w kopii zaszyfrowane. Całość jest
   kompresowana i szyfrowana (AES-256-GCM) kluczem `BACKUP_ENCRYPTION_KEY` **przed** wysłaniem; B2 dostaje tylko
   zaszyfrowany plik. Przed wysłaniem zadanie sprawdza, że zaszyfrowaną kopię da się otworzyć.

@@ -148,7 +148,9 @@ describe('organizations', () => {
     const own = (await get(bea, `/api/w/${betaTeam()}/audit`)).json().map((e: { summary: string }) => e.summary);
     expect(own).toEqual(expect.arrayContaining([expect.stringMatching(/Organization Beta Team opened/), `${BEA.name} joined as owner`, 'Invitation as viewer created']));
     const home = (await get(adam, '/api/audit')).json().map((e: { summary: string }) => e.summary);
-    expect(home).toContainEqual(expect.stringMatching(/Organization Beta Team opened/));
+    // The operator's entry names another organization, so only operators see it.
+    expect(home.join('\n')).not.toMatch(/Beta Team/);
+    expect((await get(ada, '/api/audit')).json().map((e: { summary: string }) => e.summary)).toContainEqual(expect.stringMatching(/Organization Beta Team opened/));
     expect(home.join('\n')).not.toContain(BEA.name);
     expect(home).not.toContain('Invitation as viewer created');
   });

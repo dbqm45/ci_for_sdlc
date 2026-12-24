@@ -222,11 +222,19 @@ stories in each workspace, and `decision.recorded` of another workspace carries 
 (`workspacePath()` in core). The UI keeps the workspace in the address (`#/w/<id>/…`, `lib/workspace.ts`) and sends
 its requests to `/api/w/<id>/…`.
 
+Organizations (`docs/plan-wielodostepnosc.md`) are kept apart in two places. `access.ts` (`Access`) is the only one that
+compares organizations for a request: a route gets its workspace from it, never from the list of all of them, and an
+open event stream asks it before every message. The storage checks again: `Storage.backend(id, organization)` finds a
+workspace only in its organization's scope (`default` for the first one), which `assignSpaces()` settles at start from
+`orgs.json`, `workspaces.json` and `workspaces-deleted.json`. The installation's own data (`_platform`) is read through
+`installationSpace()`. `test/isolation.test.ts` runs two organizations with the same names against every route; a new
+route has to be added there.
+
 ## Persistence
 
 With `CI_DATABASE_URL` the same documents and logs live in Postgres instead (`backend.ts`: `PgBackend`,
-`ci_documents`/`ci_log_entries`, row-level security per workspace, `MIGRATIONS` applied at start; `npm run db:import`
-copies a data directory in). `Store` owns shapes, encryption and the write queue for both.
+`ci_documents`/`ci_log_entries`, row-level security per organization and workspace, `MIGRATIONS` applied at start;
+`npm run db:import` copies a data directory in). `Store` owns shapes, encryption and the write queue for both.
 
 `CI_DATA_DIR` (default `.ci-data/`; one directory per workspace, see above): `settings.json`, `decisions.json`, `approvals.json`, `snapshot.json`,
 `drift.json`, `history.json`, `ai-cache.json`, `audit.jsonl`, `demo-context.json`, `auto-close.json`, `questions.json` (R1–R2),

@@ -137,6 +137,11 @@ wszystkie bramki, a test „jedna organizacja działa jak dziś” (niżej) jest
      w instalacji z kilkoma organizacjami nie podaje stanu analizy (P7).
    - Testy: ISO (niżej) na plikach i w Postgresie, polityki rolą bez uprawnień superużytkownika, migracja z danymi sprzed
      zmiany, wycofanie, kopia zapasowa i odtworzenie z dwiema organizacjami.
+   - Zrobione w PR kroku 3 (`access.ts`, `test/isolation.test.ts`, `test/organizations-postgres.test.ts`), także:
+     - Wpisy operatora, które wymieniają inne firmy (otwarcie organizacji, zgłoszenia i zaproszenia do bety), leżą
+       w audycie organizacji domyślnej. Widzi je teraz tylko operator; wcześniej widziała je każda osoba z tej organizacji.
+     - Usunięcie, przywrócenie i wymazanie przestrzeni oraz kopia zapasowa działają w zakresie jej organizacji.
+     - `npm run db:import` przenosi też `_platform` (konta i organizacje), bo bez nich nie wiadomo, czyje są przestrzenie.
 
 4. **Połączenia ze źródłami.** Pliki: `engine.ts`, `connections.ts`, `routes-workspace.ts`, `suite-connections.ts`,
    `packages/core/src/connectors/figma.ts`, strona Settings.
@@ -238,7 +243,7 @@ Próba lokalna nie zastępuje środowiska test z etapu 3 planu pilotu: jeśli po
 | Krok | Jak wycofać |
 |---|---|
 | 2 | Poprzedni obraz. Nowe pola w JSON są dla niego obojętne. Przestrzeni z `~` nie otwiera (nie ma ich na liście, trasy odpowiadają 422), ale zostają w danych i wracają po ponownej aktualizacji. Decyzje innych organizacji czekające w kolejce znów wysyła do pdi, więc przed wycofaniem trzeba je usunąć z kolejki. |
-| 3 | Zatrzymać aplikację, uruchomić `packages/server/sql/rollback-organizations.sql` (dawne polityki, usunięcie kolumny i wpisu o migracji), uruchomić poprzedni obraz. Skrypt powstaje w kroku 3 i ma test. Gdy to nie wystarczy: baza `definition` z kopii `scripts/backup.sh` di-deploy, zrobionej tuż przed wdrożeniem. |
+| 3 | Zatrzymać aplikację, uruchomić `packages/server/sql/rollback-organizations.sql` (dawne polityki, usunięcie kolumny i wpisu o migracji), uruchomić poprzedni obraz. Skrypt nie usuwa wierszy i ma test (PGO-02). Bez skryptu poprzedni obraz nie widzi w bazie żadnych danych i nie może nic zapisać; nic wtedy nie ginie. Pliki (`CI_DATA_DIR`) nie wymagają niczego. Gdy to nie wystarczy: baza `definition` z kopii `scripts/backup.sh` di-deploy, zrobionej tuż przed wdrożeniem. |
 | 4–6 | Poprzedni obraz. Tokeny Figmy i organizacji zostają w bazie nieużywane. |
 | 7–9 | Poprzedni obraz i usunięcie sesji (wszyscy logują się ponownie). Osoby spoza organizacji domyślnej tracą dostęp, ich dane zostają. |
 
