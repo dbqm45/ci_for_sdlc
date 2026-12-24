@@ -108,13 +108,19 @@ export const decisionBody = obj(
 export const approveBody = obj({ by: str(200), force: bool, reason: str(5000) });
 /** DELETE bodies are optional. */
 export const withdrawBody = { ...obj({ by: str(200), reason: str(5000) }), nullable: true } as const;
-/** F5: a workspace (docs/WORKSPACES-F5-PLAN.md): lower-case letters, digits and `-`, up to 40. */
-export const WORKSPACE_ID_PATTERN = '^[a-z0-9][a-z0-9-]{0,39}$';
-export const workspaceParams = obj({ ws: str(40, { pattern: WORKSPACE_ID_PATTERN }) }, ['ws']);
+/** F5: the id a new workspace is asked for (docs/WORKSPACES-F5-PLAN.md): lower-case letters, digits and `-`, up to 40. */
+export const NEW_WORKSPACE_ID_PATTERN = '^[a-z0-9][a-z0-9-]{0,39}$';
+/**
+ * A workspace's id. Outside the first organization the server ends it with `~<mark of the organization>`, so two
+ * organizations may ask for the same one (docs/plan-wielodostepnosc.md, decision 9).
+ */
+export const WORKSPACE_ID_PATTERN = '^[a-z0-9][a-z0-9-]{0,39}(~[a-z0-9][a-z0-9-]{0,62})?$';
+const WORKSPACE_ID_MAX = 104;
+export const workspaceParams = obj({ ws: str(WORKSPACE_ID_MAX, { pattern: WORKSPACE_ID_PATTERN }) }, ['ws']);
 export const workspaceRenameBody = obj({ name: str(100, { minLength: 1 }), by: str(200) }, ['name']);
 /** Deleting needs the id typed back. */
-export const workspaceDeleteBody = obj({ confirm: str(40), by: str(200) }, ['confirm']);
-export const workspaceBody = obj({ id: str(40, { pattern: WORKSPACE_ID_PATTERN }), name: str(100), by: str(200) }, ['id']);
+export const workspaceDeleteBody = obj({ confirm: str(WORKSPACE_ID_MAX), by: str(200) }, ['confirm']);
+export const workspaceBody = obj({ id: str(40, { pattern: NEW_WORKSPACE_ID_PATTERN }), name: str(100), by: str(200) }, ['id']);
 /** F4: a request for approval of a change in pdi (`gate.requested`). */
 export const changeParams = obj({ change: str(64, { pattern: '^[A-Z][A-Z0-9]+-[0-9]+$' }) }, ['change']);
 export const approvalRequestBody = { ...obj({ by: str(200), note: str(500) }), nullable: true } as const;

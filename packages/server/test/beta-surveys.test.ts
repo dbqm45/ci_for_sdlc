@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SURVEYS, answerProblems, surveySchedule } from '../src/beta-surveys.js';
-import { ADA, browser, fakeAtlassian, login, removeDir, startAccounts, tempDir, type App, type Identity } from './accounts-helpers.js';
+import { ADA, browser, fakeAtlassian, login, markedId, removeDir, startAccounts, tempDir, type App, type Identity } from './accounts-helpers.js';
 
 /**
  * Beta surveys in the app (docs/BETA-ENROLLMENT-PLAN.md, second PR; questions from docs/BETA-SURVEYS.md): the
@@ -132,8 +132,8 @@ describe('the schedule and the answer checks', () => {
 describe('the entry survey before the first analysis', () => {
   it('SV-04: until it is answered the team may look but not analyse or connect Atlassian', async () => {
     expect((await me(bea)).beta).toMatchObject({ status: 'active', entrySurveyDone: false, surveyDue: { id: 'entry', kind: 'entry', dueAt: '2026-11-13T09:00:00.000Z' } });
-    expect((await app.app.inject({ method: 'GET', url: '/api/w/beta-payments/analysis', headers: browser(bea) })).statusCode).toBe(200);
-    for (const url of ['/api/w/beta-payments/analyze', '/api/w/beta-payments/connections/atlassian/start']) {
+    expect((await app.app.inject({ method: 'GET', url: `/api/w/${markedId(app, 'beta-payments')}/analysis`, headers: browser(bea) })).statusCode).toBe(200);
+    for (const url of [`/api/w/${markedId(app, 'beta-payments')}/analyze`, `/api/w/${markedId(app, 'beta-payments')}/connections/atlassian/start`]) {
       const r = await app.app.inject({ method: 'POST', url, headers: browser(bea) });
       expect(r.statusCode, url).toBe(403);
       expect(r.json().detail).toMatch(/entry survey/);
@@ -144,7 +144,7 @@ describe('the entry survey before the first analysis', () => {
     const r = await answer(bea, 'entry', ENTRY);
     expect(r.statusCode).toBe(201);
     expect(r.json().beta).toMatchObject({ entrySurveyDone: true, surveyDue: null });
-    expect((await app.app.inject({ method: 'POST', url: '/api/w/beta-payments/analyze', headers: browser(bea) })).statusCode).toBe(200);
+    expect((await app.app.inject({ method: 'POST', url: `/api/w/${markedId(app, 'beta-payments')}/analyze`, headers: browser(bea) })).statusCode).toBe(200);
   });
 });
 
@@ -219,7 +219,7 @@ describe('the operator', () => {
       expect.objectContaining({ survey: 'entry', kind: 'entry', version: 1, name: 'Bea Beta', answers: { ...ENTRY, returned_example: 'PAY-123: no behaviour for a rejected payment' } }),
     ]);
     expect((await app.app.inject({ method: 'GET', url: `/api/beta/enrollments/${e.id}/answers`, headers: browser(adam) })).statusCode).toBe(403);
-    const audit = (await app.app.inject({ method: 'GET', url: '/api/w/beta-payments/audit', headers: browser(bea) })).json().map((x: { summary: string }) => x.summary);
+    const audit = (await app.app.inject({ method: 'GET', url: `/api/w/${markedId(app, 'beta-payments')}/audit`, headers: browser(bea) })).json().map((x: { summary: string }) => x.summary);
     expect(audit).toContain('Entry survey answered (entry)');
   });
 });

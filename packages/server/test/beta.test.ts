@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applicationLimiter, daysLeft, statusAt } from '../src/beta.js';
-import { ADA, allText, browser, fakeAtlassian, login, removeDir, startAccounts, tempDir, type App, type Identity } from './accounts-helpers.js';
+import { ADA, allText, browser, fakeAtlassian, login, markedId, removeDir, startAccounts, tempDir, type App, type Identity } from './accounts-helpers.js';
 
 /**
  * Closed beta enrollment (docs/BETA-ENROLLMENT-PLAN.md, first PR): the public application form, the operator's
@@ -141,9 +141,9 @@ describe('the operator', () => {
     expect(r.statusCode).toBe(201);
     const body = r.json();
     expect(body).toMatchObject({
-      enrollment: { status: 'invited', workspace: 'beta-payments', orgId: body.org.id },
+      enrollment: { status: 'invited', workspace: markedId(app, 'beta-payments'), orgId: body.org.id },
       org: { name: 'Beta Corp' },
-      workspace: { id: 'beta-payments', name: 'Payments' },
+      workspace: { id: markedId(app, 'beta-payments'), name: 'Payments' },
       invitation: { role: 'owner', email: 'bea@beta.example', link: expect.stringMatching(/invite=/) },
     });
     expect((await approve(e.id, { workspace: { id: 'beta-other' } })).statusCode).toBe(409);
@@ -163,9 +163,9 @@ describe('the operator', () => {
     vi.setSystemTime(joinedAt);
     const bea = (await join(BEA, invitation.link))!;
     const endsAt = new Date(joinedAt + 56 * DAY).toISOString();
-    expect(await me(bea)).toMatchObject({ home: 'beta-payments', beta: { status: 'active', startedAt: new Date(joinedAt).toISOString(), endsAt, daysLeft: 56 } });
+    expect(await me(bea)).toMatchObject({ home: markedId(app, 'beta-payments'), beta: { status: 'active', startedAt: new Date(joinedAt).toISOString(), endsAt, daysLeft: 56 } });
     expect((await enrollments())[0]).toMatchObject({ status: 'active', daysLeft: 56 });
-    const audit = (await app.app.inject({ method: 'GET', url: '/api/w/beta-payments/audit', headers: browser(bea) })).json().map((x: { summary: string }) => x.summary);
+    const audit = (await app.app.inject({ method: 'GET', url: `/api/w/${markedId(app, 'beta-payments')}/audit`, headers: browser(bea) })).json().map((x: { summary: string }) => x.summary);
     expect(audit).toContain(`Beta started; it ends on ${endsAt.slice(0, 10)}`);
 
     // Weeks later the sessions have expired: log in again (a known person needs no invitation).

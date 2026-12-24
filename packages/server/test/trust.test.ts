@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
-import { ADA, browser, fakeAtlassian, login, removeDir, startAccounts, tempDir } from './accounts-helpers.js';
+import { ADA, browser, fakeAtlassian, login, markedId, removeDir, startAccounts, tempDir } from './accounts-helpers.js';
 
 /**
  * Confidentiality in the hosted service (docs/TRUST.md): every workspace encrypted at rest, a workspace may keep all
@@ -109,10 +109,10 @@ describe("the operator's access", () => {
       const ada = (await login(app.app)).session!;
       await app.app.inject({ method: 'POST', url: '/api/orgs', headers: browser(ada), payload: { name: 'Gamma', workspace: { id: 'gamma' }, ownerEmail: 'bea@gamma.example' } });
       const token = { authorization: 'Bearer dummy-admin-token' };
-      await app.app.inject({ method: 'GET', url: '/api/w/gamma/settings', headers: token });
-      await app.app.inject({ method: 'GET', url: '/api/w/gamma/settings', headers: token });
+      await app.app.inject({ method: 'GET', url: `/api/w/${markedId(app, 'gamma')}/settings`, headers: token });
+      await app.app.inject({ method: 'GET', url: `/api/w/${markedId(app, 'gamma')}/settings`, headers: token });
       await app.app.inject({ method: 'GET', url: '/api/w/default/settings', headers: token });
-      const team = (await app.workspaces.get('gamma')!.store.auditLog()).filter((a) => a.kind === 'access');
+      const team = (await app.workspaces.get(markedId(app, 'gamma'))!.store.auditLog()).filter((a) => a.kind === 'access');
       expect(team.map((a) => a.summary)).toEqual(['The platform operator used GET /api/w/:ws/settings on this workspace (admin token)']);
       expect((await app.workspaces.default.store.auditLog()).filter((a) => a.kind === 'access')).toEqual([]);
     } finally {

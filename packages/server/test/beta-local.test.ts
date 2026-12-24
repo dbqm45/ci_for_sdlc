@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { localBetaMode, shiftedClock } from '../src/beta-local.js';
-import { removeDir, startAccounts, tempDir, type App } from './accounts-helpers.js';
+import { markedId, removeDir, startAccounts, tempDir, type App } from './accounts-helpers.js';
 
 /**
  * The local beta walkthrough (docs/BETA-LOCAL.md): a fake login, an in-app mailbox and a clock that moves forward,
@@ -88,7 +88,7 @@ describe('the walkthrough through the API', () => {
     // Someone else cannot use it, Bea can.
     expect((await app.app.inject({ method: 'POST', url: '/api/dev/login', headers: headers(), payload: { name: 'Eve', email: 'eve@x.local', invite: link[1] } })).statusCode).toBe(403);
     const bea = await login(BEA, link[1]);
-    expect((await app.app.inject({ method: 'GET', url: '/api/auth/me', headers: headers(bea) })).json()).toMatchObject({ home: 'payments', beta: { status: 'active', entrySurveyDone: false } });
+    expect((await app.app.inject({ method: 'GET', url: '/api/auth/me', headers: headers(bea) })).json()).toMatchObject({ home: markedId(app, 'payments'), beta: { status: 'active', entrySurveyDone: false } });
 
     expect((await move(2.5)).json()).toMatchObject({ offsetDays: 2.5 });
     expect((await mails())[0]!.subject).toBe('Quorum beta: the entry survey is due ' + (await app.app.inject({ method: 'GET', url: '/api/auth/me', headers: headers(bea) })).json().beta.surveyDue.dueAt.slice(0, 10));

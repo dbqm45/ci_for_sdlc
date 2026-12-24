@@ -137,16 +137,17 @@ describe('an organization erased on its request', () => {
     expect(applied.statusCode).toBe(202);
     const enrollment = (await app.app.inject({ method: 'GET', url: '/api/beta/enrollments', headers: browser(ada) })).json()[0];
     const approved = (await send(ada, 'POST', `/api/beta/enrollments/${enrollment.id}/approve`, { workspace: { id: 'gamma' } })).json();
+    const gamma = approved.workspace.id as string;
     fake.state.as = BEA;
     const bea = (await login(app.app, `?invite=${encodeURIComponent(new URL(approved.invitation.link).searchParams.get('invite')!)}`)).session!;
-    const settings = await app.app.inject({ method: 'GET', url: '/api/w/gamma/settings', headers: browser(bea) });
-    expect((await send(bea, 'PUT', '/api/w/gamma/settings', { project: { key: 'GAM', name: 'Gamma payments' } }, { 'if-match': String(settings.headers.etag) })).statusCode).toBe(200);
+    const settings = await app.app.inject({ method: 'GET', url: `/api/w/${gamma}/settings`, headers: browser(bea) });
+    expect((await send(bea, 'PUT', `/api/w/${gamma}/settings`, { project: { key: 'GAM', name: 'Gamma payments' } }, { 'if-match': String(settings.headers.etag) })).statusCode).toBe(200);
     expect((await send(bea, 'POST', '/api/invitations', { role: 'member', email: 'ben@gamma.example' })).statusCode).toBe(201);
     const orgId = enrollment.orgId ?? approved.enrollment.orgId;
     // A survey answer and a usage event of the team, as the beta would have kept them.
     const platform = new FileStorage(dir).backend('_platform');
     await platform.append('beta-survey-answers', { enrollmentId: enrollment.id, orgId, survey: 's1', name: 'Bea Beta', answers: { q1: 'yes' } });
-    await platform.append('usage-events', { event: 'analysis_completed', orgId, workspace: 'gamma', props: {} });
+    await platform.append('usage-events', { event: 'analysis_completed', orgId, workspace: gamma, props: {} });
     expect(filesContaining(dir, BEA.email!).length).toBeGreaterThan(0);
 
     expect((await send(ada, 'POST', `/api/orgs/${orgId}/erase`, { confirm: 'Gamma' })).statusCode).toBe(400);
@@ -159,7 +160,7 @@ describe('an organization erased on its request', () => {
     expect(filesContaining(dir, 'Bea Beta')).toEqual([]);
     expect(filesContaining(dir, 'ben@gamma.example')).toEqual([]);
     expect(filesContaining(dir, 'Gamma payments')).toEqual([]);
-    expect((await app.app.inject({ method: 'GET', url: '/api/w/gamma/settings', headers: browser(ada) })).statusCode).toBe(404);
+    expect((await app.app.inject({ method: 'GET', url: `/api/w/${gamma}/settings`, headers: browser(ada) })).statusCode).toBe(404);
     expect((await app.app.inject({ method: 'GET', url: '/api/auth/me', headers: browser(bea) })).json().user).toBeFalsy();
     expect((await app.app.inject({ method: 'GET', url: '/api/orgs', headers: browser(ada) })).json().map((o: { name: string }) => o.name)).not.toContain('Gamma Org');
     expect((await app.app.inject({ method: 'GET', url: '/api/beta/enrollments', headers: browser(ada) })).json()).toEqual([]);

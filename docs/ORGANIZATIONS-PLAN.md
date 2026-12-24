@@ -9,7 +9,8 @@ organizację (`docs/ACCOUNTS-PLAN.md`), a rola obowiązywała we wszystkich prze
   Ownerze) obejmuje przestrzenie bez własnej organizacji, w tym `default`, oraz połączenie z pdi.
 - **Przestrzeń** ma `orgId` (w `workspaces.json`); brak = pierwsza organizacja, więc istniejące dane nie wymagają
   migracji. Przestrzeń założona przez osobę należy do jej organizacji.
-- **Osoba** należy do jednej organizacji (członkostwo `userId`, `orgId`, `role`). Zaproszenie ma `orgId`; osoba,
+- **Osoba** ma członkostwo w organizacji (`userId`, `orgId`, `role`); może mieć ich kilka, a sesja pracuje w jednej
+  ([`plan-wielodostepnosc.md`](plan-wielodostepnosc.md), krok 2). Zaproszenie ma `orgId`; osoba,
   która już jest w organizacji, po otwarciu zaproszenia do innej zostaje w swojej.
 - **Operator instalacji**: konto, którego e-mail jest w `CI_OPERATOR_EMAILS` (albo maszyna z `CI_ADMIN_TOKEN`). To nie
   rola w organizacji: operator może otwierać organizacje i widzieć ich listę.
@@ -18,7 +19,7 @@ organizację (`docs/ACCOUNTS-PLAN.md`), a rola obowiązywała we wszystkich prze
 - `GET /api/orgs` (operator): organizacje z przestrzeniami, liczbą osób i otwartych zaproszeń.
 - `POST /api/orgs` (operator) `{ name, workspace: { id, name? }, ownerEmail }`: nowa organizacja, jej pierwsza
   przestrzeń (tryb demo, jak świeża instalacja) i jednorazowe zaproszenie jako Owner na podany e-mail, ważne 7 dni.
-  Link jest w odpowiedzi tylko raz. Zajęty `id` przestrzeni → 409. W trybie `token` trasa nie istnieje (404).
+  Link jest w odpowiedzi tylko raz. Do `id` serwer dopisuje `~` i oznaczenie organizacji (`beta~1a2b3c4d`). W trybie `token` trasa nie istnieje (404).
 - `GET /api/auth/me` podaje też `user.operator`, `org` i `home` (przestrzeń, w której otwiera się aplikacja:
   `default`, gdy osoba ją widzi, inaczej pierwsza przestrzeń jej organizacji). UI przełącza się na `home`, gdy adres
   nie wskazuje przestrzeni.
@@ -36,9 +37,9 @@ organizację (`docs/ACCOUNTS-PLAN.md`), a rola obowiązywała we wszystkich prze
 - **pdi należy do pierwszej organizacji:** gotowość zmian `CHG-n`, `gate.requested` i `gate.decided` liczą się tylko
   z jej przestrzeni; `/api/pdi`, `/api/changes` i prośba o zatwierdzenie odpowiadają 404 osobom innych organizacji.
   pdi per organizacja (własny adres i sekret) — gdy zespół spoza pierwszej organizacji będzie go potrzebował.
-- Osoba w jednej organizacji; przejście do innej = usunięcie i nowe zaproszenie.
+- Zaproszenie nie daje drugiej organizacji; przejście do innej = usunięcie i nowe zaproszenie.
 - Brak zmiany nazwy i usuwania organizacji (usunięcie danych klienta to T7).
-- Identyfikatory przestrzeni są wspólne dla całej instalacji (zajęty `id` w innej organizacji też daje 409).
+- Zajęty `id` daje 409 tylko we własnej organizacji: poza pierwszą `id` kończy się na `~<oznaczenie organizacji>`.
 
 ## Testy
 `packages/server/test/organizations.test.ts` (ORG-01–11): otwarcie przez operatora i odmowa dla innych, dołączenie

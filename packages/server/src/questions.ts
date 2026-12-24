@@ -4,6 +4,7 @@ import { BUDGET_PREFIX } from './ai-budget.js';
 import type { Engine } from './engine.js';
 import { httpError, type Principal } from './http.js';
 import { atLeast, type Role } from './roles.js';
+import { WORKSPACE_ID_PATTERN } from './schemas.js';
 import type { Store } from './store.js';
 
 export interface QuestionInput {
@@ -151,7 +152,7 @@ export interface ChannelsOptions {
 const SLACK_USER = /^[UW][A-Z0-9]{2,20}$/;
 const EVENT_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const KEY = /^[A-Z][A-Z0-9_]*-\d+$/;
-const WORKSPACE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const WORKSPACE = new RegExp(WORKSPACE_ID_PATTERN);
 /** A person's `sub` in the suite identity service (a Keycloak user id). */
 const SUITE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

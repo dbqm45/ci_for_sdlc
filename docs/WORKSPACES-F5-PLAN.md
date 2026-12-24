@@ -17,7 +17,8 @@ razem z jedną gotowością zmiany.
 ## Model
 - Przestrzeń `default` to dotychczasowy katalog danych (`.ci-data/`); nic się nie przenosi. Kolejne przestrzenie:
   `.ci-data/workspaces/<id>/`, lista w `.ci-data/workspaces.json` (`id`, `name`, `createdAt`). `id`: małe litery,
-  cyfry i `-`, do 40 znaków.
+  cyfry i `-`, do 40 znaków; poza pierwszą organizacją serwer dopisuje `~<oznaczenie organizacji>`
+  ([`plan-wielodostepnosc.md`](plan-wielodostepnosc.md), decyzja 9).
 - Przestrzeń = `Store` + `Engine` + `AtlassianConnection` (`server/src/workspaces.ts`). Nowa przestrzeń zaczyna od
   ustawień domyślnych (tryb demo), jak świeża instalacja.
 - `GET /api/workspaces` (lista), `POST /api/workspaces` (`{ id, name }`, admin). Usuwania na razie nie ma.

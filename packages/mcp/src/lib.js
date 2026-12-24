@@ -9,8 +9,8 @@ const { version } = JSON.parse(readFileSync(new URL('../package.json', import.me
 export const PROTOCOL_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18'];
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const ITEM_KEY = /^[A-Z][A-Z0-9]+-[0-9]+$/;
-/** A workspace id of ci_for_sdlc (F5, docs/WORKSPACES-F5-PLAN.md). */
-const WORKSPACE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/** A workspace id of ci_for_sdlc (F5, docs/WORKSPACES-F5-PLAN.md); `~` and its organization outside the first one. */
+const WORKSPACE_ID = /^[a-z0-9][a-z0-9-]{0,39}(~[a-z0-9][a-z0-9-]{0,62})?$/;
 const READINESS = ['ready', 'needs_attention', 'not_ready'];
 const ISSUE_TYPES = ['epic', 'feature', 'story', 'task', 'subtask', 'bug'];
 const TIMEOUT_MS = 30_000;

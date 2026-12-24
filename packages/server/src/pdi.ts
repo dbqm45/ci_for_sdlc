@@ -95,6 +95,15 @@ export class PdiLink {
     return (workspace && this.storeOf?.(workspace)) || this.store;
   }
 
+  /** Whether a workspace is another organization's than the pdi link: what it queued is neither sent nor shown. */
+  isForeign?: (workspace: string) => Promise<boolean>;
+  private async outbox() {
+    const all = await this.store.pdiOutbox();
+    const foreign = new Set<string>();
+    for (const id of new Set(all.map((e) => e.workspace))) if (id && (await this.isForeign?.(id))) foreign.add(id);
+    return all.filter((e) => !e.workspace || !foreign.has(e.workspace));
+  }
+
   /**
    * After an analysis: queue `readiness.changed` for every change whose readiness differs from the last one sent.
    * `changes` are those of all workspaces together (F5). `targetsStatusByChange` (Z7b-1b) attaches the per-change
@@ -225,7 +234,7 @@ export class PdiLink {
   private async deliverDue(deadline: number) {
     await this.pending;
     if (!this.enabled) return;
-    const due = (await this.store.pdiOutbox()).filter((e) => !e.failed && new Date(e.nextAt) <= this.clock());
+    const due = (await this.outbox()).filter((e) => !e.failed && new Date(e.nextAt) <= this.clock());
     for (const queued of due) {
       if (Date.now() >= deadline) break;
       let entry = queued;
@@ -306,7 +315,7 @@ export class PdiLink {
 
   /** For GET /api/pdi: configuration without the secret, readiness last sent, queued events. */
   async status() {
-    const [state, outbox] = await Promise.all([this.store.pdiState(), this.store.pdiOutbox()]);
+    const [state, outbox] = await Promise.all([this.store.pdiState(), this.outbox()]);
     return { enabled: this.enabled, receiving: !!this.secret, eventsUrl: this.eventsUrl ?? null, sent: state.sent ?? {}, requested: state.requested ?? {}, outbox };
   }
 }

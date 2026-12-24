@@ -10,7 +10,8 @@ import type { SuitePerson } from './suite-login.js';
  * `_platform` space. Login with Atlassian asks only for `read:me`; the token is used once for `/me` and forgotten.
  * The first organization (`homeOrgId`) holds the workspaces that have no organization of their own and the pdi link;
  * an operator of the installation (CI_OPERATOR_EMAILS) opens further ones, each with an invitation for its Owner.
- * A person belongs to one organization.
+ * A person may belong to several (docs/plan-wielodostepnosc.md): a session works in one of them at a time, with the
+ * role the person has in it.
  */
 export const LOGIN_COOKIE = 'ci_oauth_login';
 export const SESSION_COOKIE = 'ci_session';
@@ -44,7 +45,11 @@ export interface Org {
   id: string;
   name: string;
   createdAt: string;
+  /** Alias of the suite organization it is (CI_SUITE_ORGANIZATION for the first one); none = not on the suite. */
+  suite?: string;
 }
+/** What marks the workspace ids of an organization other than the first: its suite alias, else the start of its id. */
+export const orgMark = (o: Org) => o.suite ?? o.id.slice(0, 8);
 interface Membership {
   userId: string;
   orgId: string;
@@ -64,11 +69,13 @@ interface Invitation {
 interface Session {
   hash: string;
   userId: string;
+  /** The organization it works in; `init` fills it in for sessions from before there was one. */
+  orgId?: string;
   createdAt: string;
   lastSeenAt: string;
 }
 
-/** Who a session belongs to, with the role as it is now. */
+/** Who a session belongs to, with the role they have now in the organization it works in. */
 export interface Account {
   userId: string;
   name: string;
@@ -117,6 +124,8 @@ export interface AccountsConfig {
   bootstrapEmail?: string;
   /** CI_OPERATOR_EMAILS: Atlassian e-mails of the people who run the installation and open organizations. */
   operatorEmails?: string[];
+  /** CI_SUITE_ORGANIZATION: the suite organization the first organization is. */
+  suiteOrganization?: string;
   /** The local beta walkthrough moves the clock by days: sessions then do not expire (docs/BETA-LOCAL.md). */
   sessionsNeverExpire?: boolean;
 }
@@ -172,6 +181,61 @@ export class Accounts {
     this.invitations = list(await this.backend.read('invitations.json'));
     const ops = await this.backend.read('operators.json');
     this.operators = ops && typeof ops === 'object' && !Array.isArray(ops) ? (ops as Record<string, string>) : {};
+    await this.linkFirstOrg();
+    await this.placeSessions();
+  }
+
+  /**
+   * The first organization is the suite organization CI_SUITE_ORGANIZATION, for good: with another alias its data would
+   * pass to other people, so the server refuses to start instead.
+   */
+  private async linkFirstOrg() {
+    const alias = this.cfg.suiteOrganization;
+    const first = this.orgs[0];
+    if (!alias || !first || first.suite === alias) return;
+    if (first.suite) throw new Error(`CI_SUITE_ORGANIZATION is "${alias}", but this installation's data belongs to the suite organization "${first.suite}". Set it back to "${first.suite}" (docs/plan-wielodostepnosc.md).`);
+    if (this.orgs.some((o) => o.suite === alias)) throw new Error(`CI_SUITE_ORGANIZATION is "${alias}", which is already another organization of this installation (docs/plan-wielodostepnosc.md).`);
+    first.suite = alias;
+    await this.backend.write('orgs.json', this.orgs);
+  }
+
+  /** Sessions from before they had an organization work in the only one of their person; with none or several they end. */
+  private async placeSessions() {
+    if (this.sessions.every((s) => s.orgId)) return;
+    this.sessions = this.sessions.flatMap((s) => {
+      if (s.orgId) return [s];
+      const [only, another] = this.memberships.filter((m) => m.userId === s.userId);
+      return only && !another ? [{ ...s, orgId: only.orgId }] : [];
+    });
+    await this.backend.write('sessions.json', this.sessions);
+  }
+
+  /** The first organization of an empty installation. */
+  private newFirstOrg(now: string): Org {
+    return { id: randomUUID(), name: 'Organization', createdAt: now, ...(this.cfg.suiteOrganization && { suite: this.cfg.suiteOrganization }) };
+  }
+
+  private membership(userId: string, orgId: string | undefined) {
+    return this.memberships.find((m) => m.userId === userId && m.orgId === orgId);
+  }
+
+  /** The organization a login starts in: the first one when the person is in it, else the first they joined. */
+  private startOrg(userId: string) {
+    return (this.membership(userId, this.homeOrgId) ?? this.memberships.find((m) => m.userId === userId))!.orgId;
+  }
+
+  /** Gives the person `role` in `orgId`; their other organizations stay. */
+  private setMembership(userId: string, orgId: string, role: Role) {
+    const m = this.membership(userId, orgId);
+    if (m) m.role = role;
+    else this.memberships.push({ userId, orgId, role });
+  }
+
+  private async openSession(userId: string, orgId: string, now: string) {
+    const id = token();
+    this.sessions.push({ hash: sha256(id), userId, orgId, createdAt: now, lastSeenAt: now });
+    await this.backend.write('sessions.json', this.sessions);
+    return id;
   }
 
   /** The one-time link for the first Owner, while there is nobody and no CI_BOOTSTRAP_EMAIL. */
@@ -255,7 +319,7 @@ export class Accounts {
         await this.backend.write('invitations.json', this.invitations);
         await this.backend.write('memberships.json', this.memberships);
       } else if (!this.users.length && this.mayBootstrap(me, p.bootstrap)) {
-        const org: Org = { id: randomUUID(), name: 'Organization', createdAt: now };
+        const org = this.newFirstOrg(now);
         user = { id: randomUUID(), ...me, createdAt: now, lastLoginAt: now };
         this.orgs.push(org);
         this.users.push(user);
@@ -272,10 +336,7 @@ export class Accounts {
         this.operators[opEmail] = user.subject;
         await this.backend.write('operators.json', this.operators);
       }
-      const id = token();
-      this.sessions.push({ hash: sha256(id), userId: user.id, createdAt: now, lastSeenAt: now });
-      await this.backend.write('sessions.json', this.sessions);
-      return { id, joined };
+      return { id: await this.openSession(user.id, this.startOrg(user.id), now), joined };
     });
   }
 
@@ -294,7 +355,7 @@ export class Accounts {
       let org = this.orgs[0];
       if (!org) {
         if (role !== 'admin') throw new ConnectError('not_set_up', SUITE_NOT_SET_UP);
-        org = { id: randomUUID(), name: 'Organization', createdAt: now };
+        org = this.newFirstOrg(now);
         this.orgs.push(org);
         await this.backend.write('orgs.json', this.orgs);
       }
@@ -303,17 +364,13 @@ export class Accounts {
       if (user) Object.assign(user, { name: person.name, lastLoginAt: now });
       else this.users.push((user = { id: randomUUID(), provider: 'suite', subject: person.sub, name: person.name, email: '', createdAt: now, lastLoginAt: now }));
       const userId = user.id;
-      const current = this.memberships.find((m) => m.userId === userId);
+      const current = this.membership(userId, orgId);
       const ownerless = !this.memberships.some((m) => m.orgId === orgId && m.role === 'owner' && m.userId !== userId);
       const next: Role = role === 'admin' && (current?.role === 'owner' || ownerless) ? 'owner' : role;
-      this.memberships = this.memberships.filter((m) => m.userId !== userId);
-      this.memberships.push({ userId, orgId, role: next });
+      this.setMembership(userId, orgId, next);
       await this.backend.write('users.json', this.users);
       await this.backend.write('memberships.json', this.memberships);
-      const id = token();
-      this.sessions.push({ hash: sha256(id), userId, createdAt: now, lastSeenAt: now });
-      await this.backend.write('sessions.json', this.sessions);
-      return { id };
+      return { id: await this.openSession(userId, orgId, now) };
     });
   }
 
@@ -414,14 +471,17 @@ export class Accounts {
     return { provider: 'atlassian', subject, name: str(json!.name) || subject, email: str(json!.email) };
   }
 
-  /** The account behind a session id, or undefined when it is unknown, expired or its person was removed. */
+  /**
+   * The account behind a session id, or undefined when it is unknown, expired or its person is no longer in the
+   * organization it works in: a session never moves to another organization by itself.
+   */
   async session(id: string | undefined): Promise<Account | undefined> {
     if (!id) return undefined;
     const hash = sha256(id);
     const s = this.sessions.find((x) => same(x.hash, hash));
     if (!s) return undefined;
     const now = Date.now();
-    const membership = this.memberships.find((m) => m.userId === s.userId);
+    const membership = this.membership(s.userId, s.orgId);
     const user = this.users.find((u) => u.id === s.userId);
     const expired = !this.cfg.sessionsNeverExpire && (now - Date.parse(s.lastSeenAt) > IDLE_MS || now - Date.parse(s.createdAt) > MAX_AGE_MS);
     if (!membership || !user || expired) {
@@ -452,7 +512,7 @@ export class Accounts {
     await this.serial(() => this.dropSessions((s) => s.hash === hash));
   }
 
-  /** Adds a person with a role directly, without an invitation (used by tests). */
+  /** Adds a person with a role in `orgId` directly, without an invitation (used by tests). */
   async admit(identity: Identity, role: Role, orgId = this.orgs[0]?.id ?? '') {
     return this.serial(async () => {
       const now = new Date().toISOString();
@@ -461,8 +521,7 @@ export class Accounts {
         user = { id: randomUUID(), ...identity, createdAt: now, lastLoginAt: '' };
         this.users.push(user);
       }
-      this.memberships = this.memberships.filter((m) => m.userId !== user!.id);
-      this.memberships.push({ userId: user.id, orgId, role });
+      this.setMembership(user.id, orgId, role);
       await this.backend.write('users.json', this.users);
       await this.backend.write('memberships.json', this.memberships);
       return user.id;
@@ -487,16 +546,20 @@ export class Accounts {
     });
   }
 
-  /** Removes a person of `orgId` and their sessions; returns their name. */
+  /**
+   * Removes a person from `orgId` and ends their sessions in it; returns their name. Their other organizations stay, and
+   * the account goes with the last one.
+   */
   async remove(actor: Role, id: string, orgId = this.homeOrgId) {
     return this.serial(async () => {
       this.checkChange(actor, id, orgId);
       const name = this.users.find((u) => u.id === id)!.name;
-      this.memberships = this.memberships.filter((m) => m.userId !== id);
-      this.users = this.users.filter((u) => u.id !== id);
+      this.memberships = this.memberships.filter((m) => m.userId !== id || m.orgId !== orgId);
+      const elsewhere = this.memberships.some((m) => m.userId === id);
+      if (!elsewhere) this.users = this.users.filter((u) => u.id !== id);
       await this.backend.write('memberships.json', this.memberships);
       await this.backend.write('users.json', this.users);
-      await this.dropSessions((s) => s.userId === id);
+      await this.dropSessions((s) => s.userId === id && (!elsewhere || s.orgId === orgId));
       return name;
     });
   }
@@ -520,7 +583,7 @@ export class Accounts {
       await this.backend.write('invitations.json', this.invitations);
       await this.backend.write('users.json', this.users);
       await this.backend.write('orgs.json', this.orgs);
-      await this.dropSessions((s) => gone.has(s.userId));
+      await this.dropSessions((s) => gone.has(s.userId) || s.orgId === orgId);
       return { people: gone.size, invitations };
     });
   }
