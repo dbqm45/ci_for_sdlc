@@ -65,7 +65,10 @@ bramy i nie trzyma klucza (DS2). Administrator organizacji ustawia połączenie 
   gatewaya (bez zapasowego modelu po stronie API Claude, bez `ANTHROPIC_API_KEY` serwera), protokół `openai` przez
   `POST <adres>/v1/chat/completions`. Uwierzytelnienie: `auth: suite_token` — token klienta modelu
   `di-definition-model` (`CI_SUITE_MODEL_CLIENT_ID`, `CI_SUITE_MODEL_CLIENT_SECRET`: client_credentials, **bez żadnej
-  roli** w suicie, audience `di-model-gateway`; gateway sprawdza go kluczami JWKS suity i `azp`), nigdy token konta
+  roli** w suicie; każda organizacja prosi o własny token z `scope=model-gateway-<alias>` swojej organizacji, więc jego
+  odbiorca to `di-model-gateway:<alias>` (plus wspólny `di-model-gateway` do kroku 8f planu DI Identity); tokeny są
+  trzymane w pamięci osobno dla każdej organizacji, a odpowiedź `invalid_scope` (organizacja bez zakresu) oznacza brak
+  tokenu i żadnego wywołania jej gatewaya; gateway sprawdza token kluczami JWKS suity i `azp`), nigdy token konta
   usługowego DI Definition, który ma role w innych usługach; `auth: app_key` — klucz `CI_AI_GATEWAY_KEY` (jako
   `Authorization: Bearer` i `x-api-key`), nigdy klucz dostawcy z ustawień.
 - **Bezpieczny fetch** (`packages/server/src/gateway-fetch.ts`): adres jest sprawdzany przy każdym żądaniu, po DNS —

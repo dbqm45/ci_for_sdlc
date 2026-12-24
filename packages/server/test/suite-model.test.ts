@@ -12,7 +12,7 @@ import { DEFAULT_ATLASSIAN_SCOPES, type ConnectConfig } from '../src/connections
 import { GatewayFetchError, gatewayFetch, isPrivateAddress } from '../src/gateway-fetch.js';
 import { DEFAULT_SETTINGS } from '../src/store.js';
 import type { SuiteLoginConfig } from '../src/suite-login.js';
-import { MODEL_CONNECTION_FAILURE_MS, MODEL_PATH, SuiteModel, parseConnection, suiteModelSettings, type SuiteModelSettings } from '../src/suite-model.js';
+import { ClientToken, MODEL_CONNECTION_FAILURE_MS, MODEL_PATH, SuiteModel, parseConnection, suiteModelSettings, type SuiteModelSettings } from '../src/suite-model.js';
 
 // AN14 step 3 (di-contract 0.40.0, decision DS5): DI Definition reads the organization's model connection from DI Identity,
 // calls the organization's gateway itself, and answers the suite console's signed list, check and status requests. Every
@@ -88,6 +88,10 @@ const workingGateway =
 let connection: Record<string, unknown> | null;
 let identityDown = false;
 let tokenRequests: string[] = [];
+/** `<client> <scope>` of each token request (`-` without one). */
+let tokenScopes: string[] = [];
+/** The other organizations' connections, by alias. */
+let others: Record<string, Record<string, unknown> | null> = {};
 let connectionReads = 0;
 const connectionOf = (patch: Record<string, unknown> = {}) => ({
   organization: 'acme',
@@ -109,16 +113,24 @@ const identity: typeof fetch = async (input, init) => {
   if (url === `${ISSUER}/protocol/openid-connect/token`) {
     const form = new URLSearchParams(String(init?.body));
     const client = form.get('client_id') ?? '';
+    const scope = form.get('scope');
     tokenRequests.push(client);
+    tokenScopes.push(`${client} ${scope ?? '-'}`);
     const known = { 'di-definition': 'dummy-suite-secret', 'di-definition-model': 'dummy-model-client-secret' } as Record<string, string>;
     if (form.get('grant_type') !== 'client_credentials' || known[client] !== form.get('client_secret')) return reply(401, { error: 'invalid_client' });
-    return reply(200, { access_token: `dummy-token-of-${client}`, expires_in: 300 });
+    if (scope === null) return reply(200, { access_token: `dummy-token-of-${client}`, expires_in: 300 });
+    // DI Identity has a model-gateway-<alias> scope for acme and globex only (initech has no model gateway client scope).
+    const alias = /^model-gateway-([a-z0-9-]+)$/.exec(scope)?.[1];
+    if (!alias || !['acme', 'globex'].includes(alias)) return reply(400, { error: 'invalid_scope', error_description: 'Invalid scopes: ' + scope });
+    return reply(200, { access_token: `dummy-token-of-${client}-for-${alias}`, expires_in: 300 });
   }
-  if (url === `http://localhost:8180${MODEL_PATH}?organization=acme`) {
+  const read = new RegExp(`^http://localhost:8180${MODEL_PATH}\\?organization=([a-z0-9-]+)$`).exec(url);
+  if (read) {
     connectionReads++;
     // Only DI Definition's own service token reads the connection; the model client has no role for it.
     if ((init?.headers as Record<string, string>).authorization !== 'Bearer dummy-token-of-di-definition') return reply(403);
-    return connection ? reply(200, connection) : reply(404);
+    const value = read[1] === 'acme' ? connection : others[read[1]!];
+    return value ? reply(200, value) : reply(404);
   }
   return reply(599);
 };
@@ -130,6 +142,8 @@ const rephrase = { itemKey: 'PAY-1', itemTitle: 'Refunds', text: 'what about cur
 beforeEach(() => {
   seen = [];
   tokenRequests = [];
+  tokenScopes = [];
+  others = {};
   connectionReads = 0;
   identityDown = false;
   connection = connectionOf();
@@ -229,7 +243,7 @@ describe('SuiteModel: the organization model', () => {
     expect(out.question).toBe('Which currencies must the refund support?');
     const call = seen.at(-1)!;
     expect(call.url).toMatch(/^\/v1\/messages/);
-    expect(call.headers.authorization).toBe('Bearer dummy-token-of-di-definition-model');
+    expect(call.headers.authorization).toBe('Bearer dummy-token-of-di-definition-model-for-acme');
     expect(call.headers['x-api-key']).toBeUndefined();
     expect(JSON.stringify(call.headers)).not.toMatch(/must-not-leave|dummy-token-of-di-definition"/);
     // The short call goes to the fast model; no Claude API fallback through a gateway.
@@ -237,6 +251,8 @@ describe('SuiteModel: the organization model', () => {
     expect(body.model).toBe('delivery-fast');
     expect(body.fallbacks).toBeUndefined();
     expect(tokenRequests.sort()).toEqual(['di-definition', 'di-definition-model']);
+    // The model client's token is asked for the organization's own gateway: audience di-model-gateway:acme.
+    expect(tokenScopes.sort()).toEqual(['di-definition -', 'di-definition-model model-gateway-acme']);
   });
 
   it('SM-03: app_key with an OpenAI-shaped gateway: list, check and an analysis call, each in the contract', async () => {
@@ -343,6 +359,59 @@ describe('SuiteModel: the organization model', () => {
     expect(() => suiteModelSettings({ CI_SUITE_MODEL_SECRET: SECRET, CI_SUITE_CONNECTIONS_SECRET: SECRET })).toThrow(/differ/);
     expect(() => suiteModelSettings({ CI_AI_GATEWAY_ALLOW_PRIVATE: 'yes' })).toThrow(/1 or 0/);
     expect(() => suiteModelSettings({ CI_SUITE_MODEL_CLIENT_ID: 'Not An Id' })).toThrow(/client id/);
+  });
+
+  it("SM-08: each organization's gateway gets a model token asked for its own scope, kept for it alone", async () => {
+    others.globex = connectionOf({ organization: 'globex' });
+    const m = modelOf();
+    const globex = m.forOrganization('globex');
+    const analyzerOf = async (o: SuiteModel) => {
+      const c = await o.choice();
+      return ('analyzer' in c ? c.analyzer : undefined)!;
+    };
+    await (await analyzerOf(m)).rephrase!(rephrase);
+    await (await analyzerOf(globex)).rephrase!(rephrase);
+    await (await analyzerOf(m)).rephrase!(rephrase);
+    expect(seen.map((s) => s.headers.authorization)).toEqual([
+      'Bearer dummy-token-of-di-definition-model-for-acme',
+      'Bearer dummy-token-of-di-definition-model-for-globex',
+      'Bearer dummy-token-of-di-definition-model-for-acme',
+    ]);
+    // One token per organization (audience di-model-gateway:<alias>); DI Definition's own token stays without a scope.
+    expect(tokenScopes.filter((s) => s.startsWith('di-definition-model ')).sort()).toEqual(['di-definition-model model-gateway-acme', 'di-definition-model model-gateway-globex']);
+    expect(tokenScopes.filter((s) => s.startsWith('di-definition ')).every((s) => s === 'di-definition -')).toBe(true);
+  });
+
+  it("SM-09: the installation's gateway key never goes to another organization's gateway", async () => {
+    connection = connectionOf({ auth: 'app_key' });
+    others.globex = connectionOf({ organization: 'globex', auth: 'app_key' });
+    const m = modelOf({ gatewayKey: 'dummy-gateway-key-stays-home', modelClientSecret: undefined });
+    const globex = m.forOrganization('globex');
+    expect(await globex.list()).toMatchObject({ outcome: 'failed', reason: 'no_key' });
+    expect(await globex.check('delivery-default', OLA)).toMatchObject({ outcome: 'failed', reason: 'no_key' });
+    expect(await globex.choice()).toMatchObject({ source: 'suite', off: 'no_key' });
+    expect(await globex.status(undefined)).toMatchObject({ ai: 'off', reason: 'no_key', key: 'missing' });
+    expect(seen).toHaveLength(0);
+    expect(await m.list()).toMatchObject({ outcome: 'listed' });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.headers['x-api-key']).toBe('dummy-gateway-key-stays-home');
+  });
+
+  it('SM-10: an organization without a model-gateway scope (invalid_scope) gets no token and nothing goes to its gateway', async () => {
+    others.initech = connectionOf({ organization: 'initech' });
+    const m = modelOf();
+    const initech = m.forOrganization('initech');
+    expect(await initech.list()).toMatchObject({ outcome: 'failed', reason: 'other' });
+    expect(await initech.check('delivery-default', OLA)).toMatchObject({ outcome: 'failed', reason: 'other' });
+    const c = await initech.choice();
+    const analyzer = 'analyzer' in c ? c.analyzer : undefined;
+    if (analyzer) await analyzer.rephrase!(rephrase).catch(() => undefined);
+    expect(seen).toHaveLength(0);
+    expect(tokenScopes).toContain('di-definition-model model-gateway-initech');
+    await expect(new ClientToken(ISSUER, 'di-definition-model', settingsOf().modelClientSecret!, identity, Date.now, 'model-gateway-initech').get()).rejects.toThrow(/invalid_scope.*model-gateway-initech/);
+    // The home organization is not affected.
+    expect(await m.list()).toMatchObject({ outcome: 'listed' });
+    expect(seen.at(-1)!.headers.authorization).toBe('Bearer dummy-token-of-di-definition-model-for-acme');
   });
 });
 
