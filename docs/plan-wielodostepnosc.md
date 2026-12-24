@@ -1,8 +1,8 @@
 # DI Definition dla wielu firm (wielodostępność): plan
 
-Stan: 2026-12-24, plan do przyjęcia. Źródło: `dbqm45/pdi` `docs/plan-pilot-uzytkownikow.md`, decyzja 5 (wielodostępność
-w każdej aplikacji, jedna instalacja, test izolacji w CI) i etap 1, punkt 4 (po Sprintdecku, DI Channels i DI Release
-Control). Wzór: `dbqm45/evdt-shipscope-flags` `docs/plan-wielodostepnosc.md`.
+Stan: 2026-12-24, plan przyjęty (decyzje 1–11 potwierdził właściciel 2026-12-24). Źródło: `dbqm45/pdi`
+`docs/plan-pilot-uzytkownikow.md`, decyzja 5 (wielodostępność w każdej aplikacji, jedna instalacja, test izolacji w CI)
+i etap 1, punkt 4 (po Sprintdecku, DI Channels i DI Release Control). Wzór: `dbqm45/evdt-shipscope-flags` `docs/plan-wielodostepnosc.md`.
 
 ## Po co
 
@@ -52,8 +52,8 @@ organizacji. Plan to tylko sprawdza testem, niczego nie dodaje.
 
 ## Decyzje
 
-Wszystkie poniżej to rekomendacje do potwierdzenia w tym PR. Dwie potrzebują wyraźnej zgody: decyzja 5 to wyjątek od
-zasady „organizacja nigdy z treści żądania, nagłówka ani adresu”, a decyzja 8 zmienia dzisiejsze działanie dla maszyn.
+Wszystkie potwierdził właściciel 2026-12-24, w tym dwie szczególne: decyzja 5 to wyjątek od zasady „organizacja nigdy
+z treści żądania, nagłówka ani adresu”, a decyzja 8 zmienia dzisiejsze działanie dla maszyn. „Wariant” to opcja odrzucona.
 
 1. **Organizacja osoby tylko z podpisanego ID tokenu.** Logowanie wpuszcza osobę z rolą klienta `di-definition` w co
    najmniej jednej organizacji. Każde logowanie zapisuje jej członkostwa od nowa: organizacje i role z tokenu, bez tych,
