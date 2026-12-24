@@ -15,12 +15,23 @@ export interface User {
   operator?: boolean;
 }
 
+/** One organization of the person, with their role in it. */
+export interface Organization {
+  id: string;
+  name: string;
+  /** The suite's alias (organization claim), for an organization of the suite. */
+  alias?: string;
+  role: Role;
+}
+
 /** GET /api/auth/me: how this server authorizes, and who is logged in (accounts mode). */
 export interface Me {
   mode: 'token' | 'accounts';
   user: User | null;
-  /** The person's organization (accounts mode). */
+  /** The person's organization (accounts mode): the one this session shows. */
   org?: { id: string; name: string } | null;
+  /** Every organization of the person, the home one first (docs/plan-wielodostepnosc.md, step 7). */
+  organizations?: Organization[];
   /** The workspace the app opens on: `default` when the person sees it, else their organization's first. */
   home?: string | null;
   /** The organization's closed beta, if it takes part (docs/BETA-ENROLLMENT-PLAN.md). */
@@ -60,3 +71,17 @@ export const assignableRoles = (actor: Role): Role[] => (actor === 'owner' ? [..
 
 /** Whether this person may change or remove a member with `role`. */
 export const canManage = (actor: Role, role: Role) => atLeast(actor, 'admin') && (actor === 'owner' || role !== 'owner');
+
+/** The organizations the header switcher offers: none unless the person is logged in and belongs to two or more. */
+export const switchableOrganizations = (me: Me | undefined): Organization[] =>
+  me?.mode === 'accounts' && me.user && (me.organizations?.length ?? 0) >= 2 ? me.organizations! : [];
+
+/**
+ * The header a change carries: the organization the page shows. After a switch in another tab the server refuses the
+ * change (409) instead of applying it to the other organization; the value never chooses one.
+ */
+export const organizationHeader = (method: string, orgId: string | undefined): Record<string, string> =>
+  method !== 'GET' && orgId ? { 'x-ci-organization': orgId } : {};
+
+/** An organization in the switcher: its name, with the suite alias when that differs. */
+export const orgLabel = (o: Organization) => (o.alias && o.alias !== o.name ? `${o.name} (${o.alias})` : o.name);

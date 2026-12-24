@@ -34,6 +34,7 @@ describe('API URL of a workspace', () => {
     ['/api/auth/me', 'mobile', '/api/auth/me'],
     ['/api/members/u1', 'mobile', '/api/members/u1'],
     ['/api/invitations', 'mobile', '/api/invitations'],
+    ['/api/session/organization', 'mobile', '/api/session/organization'],
   ])('WSU-03: %s in %s → %s', (url, ws, expected) => {
     expect(apiUrl(url, ws)).toBe(expected);
   });

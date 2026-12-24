@@ -1536,6 +1536,14 @@ dialog.modal::backdrop {
   color: var(--text);
   font-weight: 500;
 }
+/* The organization switcher (components/OrganizationSwitcher.tsx): its rows are dis-ws rows of the design copy. */
+.org-switcher button.dis-ws {
+  cursor: pointer;
+}
+.org-switcher button.dis-ws:hover,
+.org-switcher button.dis-ws:focus-visible {
+  background: var(--hover);
+}
 .q-content {
   max-width: none;
 }

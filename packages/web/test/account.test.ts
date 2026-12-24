@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignableRoles, canManage, disabledReason, loginErrorFrom, offersSuiteLogin, roleLabel, showLogin, startWorkspace, type Me } from '../src/lib/account';
+import { assignableRoles, canManage, disabledReason, loginErrorFrom, offersSuiteLogin, organizationHeader, orgLabel, roleLabel, showLogin, startWorkspace, switchableOrganizations, type Me } from '../src/lib/account';
 import { authStep } from '../src/lib/auth';
 
 // Accounts mode (docs/ACCOUNTS-PLAN.md, stage 2): the login screen, the person menu and buttons a role may not use.
@@ -81,5 +81,34 @@ describe('where the app opens (docs/ORGANIZATIONS-PLAN.md)', () => {
     ['an organization without a workspace stays', { ...beta, home: null }, undefined, 'default', undefined],
   ] as const)('ACC-ORG: %s', (_, me, address, current, expected) => {
     expect(startWorkspace(me, address, current)).toBe(expected);
+  });
+});
+
+// The organization switcher (docs/plan-wielodostepnosc.md, step 8).
+describe('the organization switcher', () => {
+  const acme = { id: 'o1', name: 'Acme', alias: 'acme', role: 'owner' as const };
+  const beta = { id: 'o2', name: 'Beta Corp', alias: 'beta', role: 'viewer' as const };
+  const withOrgs = (organizations: Me['organizations']): Me => ({ ...person('owner'), org: { id: 'o1', name: 'Acme' }, organizations });
+
+  it('ORG-SW-01: shows only for a person in two or more organizations, in accounts mode', () => {
+    expect(switchableOrganizations(withOrgs([acme, beta]))).toEqual([acme, beta]);
+    expect(switchableOrganizations(withOrgs([acme]))).toEqual([]);
+    expect(switchableOrganizations(withOrgs(undefined))).toEqual([]);
+    expect(switchableOrganizations({ ...withOrgs([acme, beta]), user: null })).toEqual([]);
+    expect(switchableOrganizations({ ...withOrgs([acme, beta]), mode: 'token' })).toEqual([]);
+    expect(switchableOrganizations(undefined)).toEqual([]);
+  });
+
+  it('ORG-SW-02: changes carry the organization the page shows; reads and token mode do not', () => {
+    expect(organizationHeader('POST', 'o1')).toEqual({ 'x-ci-organization': 'o1' });
+    expect(organizationHeader('DELETE', 'o2')).toEqual({ 'x-ci-organization': 'o2' });
+    expect(organizationHeader('GET', 'o1')).toEqual({});
+    expect(organizationHeader('POST', undefined)).toEqual({});
+  });
+
+  it('ORG-SW-03: an organization reads as its name, with the alias when it differs', () => {
+    expect(orgLabel(acme)).toBe('Acme (acme)');
+    expect(orgLabel({ id: 'o3', name: 'gamma', alias: 'gamma', role: 'member' })).toBe('gamma');
+    expect(orgLabel({ id: 'o4', name: 'Local', role: 'member' })).toBe('Local');
   });
 });
