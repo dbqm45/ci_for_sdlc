@@ -35,10 +35,11 @@ organizację (`docs/ACCOUNTS-PLAN.md`), a rola obowiązywała we wszystkich prze
   token organizacji (`/api/tokens`) widzi tylko swoją. Tryb `token` bez zmian.
 
 ## Ograniczenia
-- **Do pdi wysyła tylko organizacja domyślna** (do kroku 9 planu wielodostępności): `/api/pdi`, `/api/changes`
-  i prośba o zatwierdzenie odpowiadają 404 osobom innych organizacji. Zdarzenia innej organizacji czekają w jej
-  własnej kolejce (w pierwszej przestrzeni tej organizacji) i nie wychodzą, dopóki pdi nie przyjmie organizacji
-  w zdarzeniu.
+- **pdi per organizacja** (krok 9 planu wielodostępności): organizacja z aliasem suity ma własne połączenie z pdi
+  (kolejka w pierwszej przestrzeni, `/api/pdi`, `/api/changes`, prośba o zatwierdzenie) i wysyła zdarzenia z aliasem
+  w `organization`; organizacja domyślna wysyła je bez pola, jak dawniej. Organizacja bez aliasu (zakładana przez
+  operatora, logowanie przez Atlassian) ma 404. Decyzje z pdi trafiają tylko do organizacji z pola `organization`
+  (bez pola: domyślna); obcy albo nieobsługiwany alias dostaje 403 bez zapisu.
 - Zaproszenie (logowanie przez Atlassian) nie daje drugiej organizacji osobie, która już ma jedną; kilka organizacji
   daje logowanie przez suitę (`docs/SUITE-LOGIN-PLAN.md`).
 - Brak zmiany nazwy organizacji. Usunięcie organizacji z danymi (poza pierwszą): `POST /api/orgs/:id/erase`
@@ -68,5 +69,5 @@ Szczegóły i decyzje 1–11: [`plan-wielodostepnosc.md`](plan-wielodostepnosc.m
 ## Testy
 `packages/server/test/organizations.test.ts` (ORG-01–11): otwarcie przez operatora i odmowa dla innych, dołączenie
 Ownera i `home`, izolacja tras przestrzeni, przestrzeń tworzona w organizacji osoby, osoby i zaproszenia per
-organizacja, ostatni Owner, audyt, pdi tylko w pierwszej organizacji, osoba zostaje w swojej organizacji, tryb
+organizacja, ostatni Owner, audyt, pdi tylko w organizacji z aliasem suity, osoba zostaje w swojej organizacji, tryb
 `token`. `packages/web/test/account.test.ts`: wybór przestrzeni startowej.

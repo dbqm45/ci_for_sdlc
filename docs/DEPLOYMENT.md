@@ -309,8 +309,9 @@ Cel: o awarii dowiadujesz się przed zespołem. Trzy warstwy, wszystkie w darmow
   robić na serwerze. Wspólne sekrety (`JIRA_API_TOKEN`, `CONFLUENCE_API_TOKEN`, `FIGMA_TOKEN`, klucze AI) i ogólny
   `CI_WEBHOOK_SECRET` służą tylko organizacji domyślnej: inne łączą źródła w ustawieniach przestrzeni, a webhooki
   podpisują sekretem przestrzeni. `CI_ADMIN_TOKEN` widzi treść przestrzeni tylko organizacji domyślnej; żeby pomóc
-  innej, poproś jej Admina o token `read` (`/api/tokens`). Zdarzenia pdi innych organizacji czekają w ich kolejkach
-  do kroku 9 planu.
+  innej, poproś jej Admina o token `read` (`/api/tokens`). Zdarzenia pdi innych organizacji wychodzą z ich aliasem
+  w `organization` (kontrakt pdi 0.44.0). DI Decision przyjmuje je dopiero po ustawieniu tam `PDI_REGISTRIES_PATH`;
+  do tego czasu odpowiada 403, a zdarzenia czekają w kolejce organizacji (widać je w jej `/api/pdi`).
 - **Nie skaluj do 2+ instancji** — kolejka zapisów, zadanie bety i licznik AI działają w procesie (`numInstances: 1`).
 - **Odtworzenie po awarii:** [`BACKUPS.md`](BACKUPS.md) §4.
 

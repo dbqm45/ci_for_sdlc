@@ -1,7 +1,7 @@
 # DI Definition dla wielu firm (wielodostępność): plan
 
-Stan: 2026-12-24, plan przyjęty (decyzje 1–11 potwierdził właściciel 2026-12-24). Kroki 1–8 i 10 zrobione; krok 9
-czeka na di-contract i DI Decision. Źródło: `dbqm45/pdi`
+Stan: 2026-12-24, plan przyjęty (decyzje 1–11 potwierdził właściciel 2026-12-24). Kroki 1–8 i 10 zrobione, krok 9
+w PR (kontrakt pdi 0.44.1). Źródło: `dbqm45/pdi`
 `docs/plan-pilot-uzytkownikow.md`, decyzja 5 (wielodostępność w każdej aplikacji, jedna instalacja, test izolacji w CI)
 i etap 1, punkt 4 (po Sprintdecku, DI Channels i DI Release Control). Wzór: `dbqm45/evdt-shipscope-flags` `docs/plan-wielodostepnosc.md`.
 
@@ -74,7 +74,7 @@ z treści żądania, nagłówka ani adresu”, a decyzja 8 zmienia dzisiejsze dz
      adresie, bo tak każe kontrakt;
    - `POST /api/webhooks/channels`: opcjonalne `organization` w podpisanej treści, bez niego organizacja domyślna.
      Przestrzeń musi należeć do tej organizacji. Tak samo DI Channels przyjmuje wiadomości od DI Decision;
-   - `POST /api/webhooks/pdi`: `organization` w podpisanym zdarzeniu, gdy kontrakt je doda (krok 9).
+   - `POST /api/webhooks/pdi`: `organization` w podpisanym zdarzeniu (kontrakt pdi 0.44.0, krok 9).
 
    Wariant: osobny sekret dla każdej pary organizacja–usługa. Ściślejszy, ale każda firma to ręczne sekrety w trzech
    aplikacjach.
@@ -97,8 +97,8 @@ z treści żądania, nagłówka ani adresu”, a decyzja 8 zmienia dzisiejsze dz
     Drugi raz pilnuje tego magazyn: kolumna `organization` i RLS w Postgresie, to samo sprawdzenie w kodzie na plikach.
     Pomyłka w trasie daje pusty wynik albo błąd, nie cudze dane.
 11. **pdi: jeden adres i sekret, osobna kolejka i stan każdej organizacji.** DI Decision to też jedna instalacja, więc
-    firmy rozróżnia organizacja w zdarzeniu, nie osobny sekret. Dopóki DI Decision i kontrakt nie obsługują organizacji
-    (krok 9), z pdi łączy się tylko domyślna; pozostałe widzą to, co dziś (404).
+    firmy rozróżnia organizacja w zdarzeniu, nie osobny sekret. Do kroku 9 z pdi łączyła się tylko domyślna; od niego
+    każda organizacja z aliasem suity (404 ma tylko organizacja bez aliasu).
 
 ## Kroki
 
@@ -200,6 +200,18 @@ wszystkie bramki, a test „jedna organizacja działa jak dziś” (niżej) jest
    - Wysyłane zdarzenia niosą organizację przestrzeni; odbierane trafiają tylko do niej. Zdarzenie dla nieznanej organizacji
      albo dla zmiany, której w niej nie ma, jest odrzucone bez śladu w innych. Bez pola: organizacja domyślna.
    - Połączenie z pdi włącza się wtedy także dla pozostałych organizacji.
+   - Zrobione (`packages/server/test/org-pdi-events.test.ts`, OE-01–08; kontrakt przypięty na 0.44.1):
+     - Zdarzenie organizacji domyślnej i trybu `token` wychodzi bez `organization`, jak dziś. Zdarzenie innej
+       organizacji niesie jej alias suity i `contract_version` co najmniej 0.44.0.
+     - Każda organizacja z aliasem ma własne połączenie: kolejkę i stan w pierwszej przestrzeni, `/api/pdi`,
+       `/api/changes` i prośbę o zatwierdzenie tylko ze swoimi zmianami. Organizacja bez aliasu nadal ma 404.
+       `/api/suite-decisions` zostaje przy domyślnej.
+     - `gate.decided` bez `organization` (albo z aliasem domyślnej) trafia do domyślnej, z aliasem innej organizacji
+       tylko do niej, z audytem w niej. Para id i organizacja to klucz duplikatu.
+     - Alias nieznany, niepoprawny albo organizacji bez połączenia: ten sam 403 bez zapisu i bez nazw organizacji.
+     - Migracja danych niepotrzebna: kolejki innych organizacji leżą w ich przestrzeniach od kroku 5.
+     - Na prod DI Decision przyjmuje drugie organizacje dopiero po `PDI_REGISTRIES_PATH`; do tego czasu odpowiada im 403,
+       a zdarzenia czekają w kolejce (widać to w `/api/pdi` tej organizacji).
 
 10. **Dokumentacja i wdrożenie.** README, [`ORGANIZATIONS-PLAN.md`](ORGANIZATIONS-PLAN.md),
     [`SUITE-LOGIN-PLAN.md`](SUITE-LOGIN-PLAN.md), [`DATA-DELETION.md`](DATA-DELETION.md), [`CHANNELS.md`](CHANNELS.md),

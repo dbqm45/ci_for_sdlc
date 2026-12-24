@@ -125,6 +125,16 @@
         "applications.schema.json": "packages/server/test/fixtures/di-contract/0.38.0/applications.schema.json",
         "examples/applications.json": "packages/server/test/fixtures/di-contract/0.38.0/applications.json"
       }
+    },
+    {
+      "version": "0.44.1",
+      "files": {
+        "event.schema.json": "packages/core/test/fixtures/pdi-contract/0.44.1/event.schema.json",
+        "examples/event-readiness.changed.json": "packages/core/test/fixtures/pdi-contract/0.44.1/event-readiness.changed.json",
+        "examples/event-gate.requested.json": "packages/core/test/fixtures/pdi-contract/0.44.1/event-gate.requested.json",
+        "examples/event-gate.decided.json": "packages/core/test/fixtures/pdi-contract/0.44.1/event-gate.decided.json",
+        "examples/event-decision.recorded.json": "packages/core/test/fixtures/pdi-contract/0.44.1/event-decision.recorded.json"
+      }
     }
   ]
 }

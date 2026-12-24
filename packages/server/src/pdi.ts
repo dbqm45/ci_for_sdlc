@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { AUTO_CLOSE_DECISION_TYPE, decisionRecordedEvent, errorMessage, gateRequestedEvent, humanDecisionEvent, readinessEvents, type Decision, type ChangeReadiness, type DecisionRecordedInput, type GateRequestInput, type PdiEvent } from '@ci/core';
+import { AUTO_CLOSE_DECISION_TYPE, decisionRecordedEvent, errorMessage, gateRequestedEvent, humanDecisionEvent, readinessEvents, type Decision, type ChangeReadiness, type DecisionRecordedInput, type GateRequestInput, type PdiEvent, PDI_ORGANIZATION, withOrganization } from '@ci/core';
 import type { AutoCloseStep } from './auto-close.js';
 import type { PdiOutboxEntry, Store } from './store.js';
 
@@ -21,6 +21,11 @@ export interface PdiOptions {
   publicUrl?: string;
   /** How long one request may take (default 10 s); the CLI gate uses less, since it exits. */
   timeoutMs?: number;
+  /**
+   * The suite alias of the organization whose events this link sends (pdi contract 0.44.0), for an organization other
+   * than the first: every event carries it, signed. Unset for the first organization, whose events go without it.
+   */
+  organization?: string;
 }
 
 export const SIGNATURE_TOLERANCE_SECONDS = 300;
@@ -54,6 +59,7 @@ function usableUrl(raw: string | undefined): string | undefined {
 export class PdiLink {
   readonly eventsUrl?: string;
   readonly secret?: string;
+  readonly organization?: string;
   private readonly fetch: typeof fetch;
   private readonly clock: () => Date;
   private readonly publicUrl?: string;
@@ -65,7 +71,7 @@ export class PdiLink {
   private pending: Promise<unknown> = Promise.resolve();
 
   constructor(
-    private store: Store,
+    readonly store: Store,
     opts: PdiOptions = {},
     env: Record<string, string | undefined> = process.env,
   ) {
@@ -75,6 +81,8 @@ export class PdiLink {
     this.clock = opts.clock ?? (() => new Date());
     this.publicUrl = opts.publicUrl;
     this.timeoutMs = opts.timeoutMs ?? TIMEOUT_MS;
+    if (opts.organization !== undefined && !PDI_ORGANIZATION.test(opts.organization)) throw new Error('A suite organization alias is lowercase letters, digits and hyphens.');
+    this.organization = opts.organization;
   }
 
   /** Sending needs both the receiver's address and the secret; receiving only the secret. */
@@ -132,7 +140,7 @@ export class PdiLink {
     const event = gateRequestedEvent({ ...input, publicUrl: this.publicUrl }, now);
     await this.store.updatePdiState((s) => ({ ...s, requested: { ...s.requested, [input.change.change]: { at: now, by: input.requestedBy, event: event.id } } }));
     await this.store.updatePdiOutbox((all) => [...all.filter((e) => e.event.id !== event.id), { event, attempts: 0, nextAt: now }]);
-    return event;
+    return withOrganization(event, this.organization);
   }
 
   /**
@@ -280,7 +288,7 @@ export class PdiLink {
   }
 
   private async send(entry: PdiOutboxEntry, timeoutMs: number): Promise<{ error?: string; status?: number; decision?: string }> {
-    const body = JSON.stringify(entry.event);
+    const body = JSON.stringify(withOrganization(entry.event, this.organization));
     const ts = String(Math.floor(this.clock().getTime() / 1000));
     try {
       const res = await this.fetch(`${this.eventsUrl}/events/ci_for_sdlc`, {
