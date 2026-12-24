@@ -4,6 +4,12 @@ Wszystkie istotne zmiany w aplikacji. Format według [Keep a Changelog](https://
 wersje według [Semantic Versioning](https://semver.org/lang/pl/). Najnowsza wersja jest na górze. Jak powstaje nowy
 wpis, opisuje [`docs/RELEASING.md`](docs/RELEASING.md).
 
+## [0.3.1] - 2026-12-24
+
+### Nowe
+
+- **server:** keep shared source tokens to the default organization (#192)
+
 ## [0.3.0] - 2026-12-24
 
 ### Niezgodne
