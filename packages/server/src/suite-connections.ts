@@ -11,7 +11,7 @@ import type { Workspace } from './workspaces.js';
  * an address with credentials, an e-mail or text from a tool.
  */
 export const SUITE_CONNECTIONS_PATH = '/api/suite/connections';
-export const ORGANIZATION_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+export { ORGANIZATION_PATTERN } from './suite-alias.js';
 const APP_PATTERN = /^[a-z][a-z0-9-]{1,40}$/;
 const MIN_SECRET_LENGTH = 32;
 

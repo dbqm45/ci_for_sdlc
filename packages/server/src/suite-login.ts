@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
 import { ConnectError } from './connections.js';
+import { ORGANIZATION_PATTERN } from './suite-alias.js';
 
 /**
  * Login through the suite's identity service (docs/SUITE-LOGIN-PLAN.md; ADR 17 in dbqm45/pdi): the authorization code
@@ -25,10 +26,10 @@ export interface SuitePerson {
   name: string;
   organizations: string[];
   /**
-   * Roles of this application: only `organization[<configured alias>].resource_access[<client>].roles`. The top-level
-   * `resource_access` never gives roles.
+   * Roles of this application in each organization, by alias: `organization[<alias>].resource_access[<client>].roles`.
+   * The top-level `resource_access` never gives roles; a list of aliases gives none.
    */
-  roles: string[];
+  roles: Record<string, string[]>;
 }
 
 const LOGIN_TTL_MS = 10 * 60_000;
@@ -93,16 +94,17 @@ const clientRoles = (resourceAccess: unknown, clientId: string): string[] => {
 };
 
 /**
- * The organizations and this application's roles from the token's claims. The `organization` claim is an object by
- * alias whose entries carry `resource_access` (roles per organization, Keycloak 26.7 organization groups) or a list of
- * aliases, which counts for membership but gives no roles. Roles come only from the configured organization's entry;
- * another organization's roles and the top-level `resource_access` never count.
+ * The organizations and this application's roles in each from the token's claims (docs/plan-wielodostepnosc.md, step
+ * 7). The `organization` claim is an object by alias whose entries carry `resource_access` (roles per organization,
+ * Keycloak 26.7 organization groups) or a list of aliases, which counts for membership but gives no roles. The
+ * top-level `resource_access` never counts. An alias the application cannot use (see ORGANIZATION_PATTERN) is left out
+ * with its roles.
  */
-export function suiteClaims(c: Record<string, unknown>, cfg: Pick<SuiteLoginConfig, 'clientId' | 'organization'>): { organizations: string[]; roles: string[] } {
+export function suiteClaims(c: Record<string, unknown>, cfg: Pick<SuiteLoginConfig, 'clientId'>): { organizations: string[]; roles: Record<string, string[]> } {
   const byAlias = record(c.organization);
-  const organizations = byAlias ? Object.keys(byAlias) : strings(c.organization);
-  const own = byAlias && Object.hasOwn(byAlias, cfg.organization) ? record(byAlias[cfg.organization]) : undefined;
-  return { organizations, roles: clientRoles(own?.resource_access, cfg.clientId) };
+  const organizations = (byAlias ? Object.keys(byAlias) : strings(c.organization)).filter((a) => ORGANIZATION_PATTERN.test(a));
+  const roles = byAlias ? Object.fromEntries(organizations.map((a) => [a, clientRoles(record(byAlias[a])?.resource_access, cfg.clientId)])) : {};
+  return { organizations, roles };
 }
 
 export class SuiteLogin {

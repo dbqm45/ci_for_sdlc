@@ -4,7 +4,7 @@ import fastifySwagger from '@fastify/swagger';
 import { existsSync } from 'node:fs';
 import { APPROVE_GATE, RULES, isGatewayModel, type AiEffort, changeKeyOf, changeReadiness, mergeChangeReadiness, parseGateDecided, workspacePath, type AnalysisResult, type ChangeReadiness } from '@ci/core';
 import { Access } from './access.js';
-import { Accounts, orgMark, SESSION_COOKIE, LOGIN_COOKIE, type InvitedRole } from './accounts.js';
+import { Accounts, orgMark, SESSION_COOKIE, LOGIN_COOKIE, type InvitedRole, type Org } from './accounts.js';
 import { ROLES, type Role } from './roles.js';
 import { BETA_REAL_DATA, BETA_REFERENCE, BETA_SOURCES, BetaEnrollments, CONFIRM_HOURS, applicationLimiter, betaView, entrySurveyPending, measured, statusAt, surveyStates, type BetaApplication, type BetaEnrollment } from './beta.js';
 import { SURVEYS } from './beta-surveys.js';
@@ -656,7 +656,8 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     reply.header('set-cookie', suiteLogin.loginCookie('', 0));
     try {
       const person = await suiteLogin.complete({ ...req.query, cookieState: cookieValue(req.headers.cookie, SUITE_LOGIN_COOKIE) });
-      const { id } = await accounts.suiteLogin(person, suiteLogin.cfg.organization);
+      const { id, created } = await accounts.suiteLogin(person, suiteLogin.cfg.organization);
+      for (const org of created) await setUpSuiteOrg(org, person.name);
       reply.header('set-cookie', accounts.sessionCookie(id));
       return reply.redirect('/');
     } catch (e) {
@@ -665,6 +666,18 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       return reply.redirect(`/?login_error=${encodeURIComponent(e instanceof ConnectError ? e.message : 'The login failed. Details are in the server log.')}`);
     }
   });
+
+  /**
+   * A suite organization set up by its first admin's login (docs/plan-wielodostepnosc.md, decision 4): its first
+   * workspace, in demo mode, audited there and in the first organization.
+   */
+  async function setUpSuiteOrg(org: Org, actor: string) {
+    const at = new Date().toISOString();
+    const w = await workspaces.create(newWorkspaceId('demo', org.id), 'Demo', at, org.id);
+    const summary = `Organization ${org.name} set up by its first admin's suite login, with workspace ${w.id}`;
+    await w.store.audit({ at, kind: 'member', actor, summary });
+    await auditInstallation({ at, kind: 'member', actor, summary });
+  }
 
   // The suite's app switcher (di-contract 0.38.0, web components/SuiteSwitcher.tsx): for a person who logged in through
   // the suite, the applications of their session organization's suite alias (CI_SUITE_ORGANIZATION for the first) from the identity
@@ -690,6 +703,8 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       suiteLogin: !!suiteLogin,
       user: { id: a.userId, name: a.name, email: a.email, role: a.role, operator: a.operator },
       org: org ? { id: org.id, name: org.name } : null,
+      // The person's organizations with their role in each (decision 3): the interface offers a switch with two or more.
+      organizations: accounts.organizationsOf(a.userId),
       // Where the app opens: `default` when the person sees it, else their organization's first workspace.
       home: mine.some((w) => w.id === DEFAULT_WORKSPACE) ? DEFAULT_WORKSPACE : (mine[0]?.id ?? null),
       beta: (() => {
@@ -705,6 +720,17 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     reply.header('set-cookie', accounts.sessionCookie('', 0));
     return reply.code(204).send();
   });
+
+  const sessionOrgBody = { type: 'object', required: ['organization'], additionalProperties: false, properties: { organization: { type: 'string', minLength: 1, maxLength: 100 } } } as const;
+  app.post<{ Body: { organization: string } }>(
+    '/api/session/organization',
+    { schema: { summary: "Move this session to another of the person's organizations", body: sessionOrgBody, response: errors(403, 422), ...MUTATION } },
+    async (req) => {
+      const id = cookieValue(req.headers.cookie, SESSION_COOKIE);
+      if (!req.account || !id) throw httpError(403, 'Only a person logged in to the application switches organizations.');
+      return accounts.switchOrg(id, req.body.organization);
+    },
+  );
 
   /** Who acts on the members: the person's role, or Owner for a machine with the admin token. */
   const actorRole = (req: FastifyRequest): Role => req.account?.role ?? 'owner';

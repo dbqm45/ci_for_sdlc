@@ -18,8 +18,10 @@ sprawdzone na Keycloak 26.7.5): logowanie prosi o zakres `openid profile organiz
 także osobie w dwóch organizacjach (sam `openid` nie daje jej wtedy claimu), a po przełączeniu realmu obiekt po
 aliasie: `organization: { acme: { resource_access: { "di-definition": { roles: [...] } }, groups: [...] } }`; zwykły
 `resource_access` nie ma już wtedy tych ról. Nigdy razem z `organization:<alias>` (`invalid_scope`). `suiteClaims()`
-w `suite-login.ts` czyta oba kształty: organizacje = lista albo klucze obiektu; role **tylko** z
-`organization[CI_SUITE_ORGANIZATION].resource_access[<klient>].roles`. Role innej organizacji nigdy się nie liczą.
+w `suite-login.ts` czyta oba kształty: organizacje = lista albo klucze obiektu (tylko aliasy
+`^[a-z0-9][a-z0-9-]{0,62}$`); role każdej organizacji z `organization[<alias>].resource_access[<klient>].roles`.
+Od kroku 7 planu wielodostępności (`docs/plan-wielodostepnosc.md`) liczy się rola w każdej organizacji tokenu, nie
+tylko w `CI_SUITE_ORGANIZATION` — patrz „Wiele organizacji” niżej.
 
 **Koniec przejścia** (2026-12-01, krok 6 tego planu): realm daje role już tylko per organizacja (grupy organizacji
 Keycloak 26.7, dawne role na wierzchu przenosi `identity roles migrate`), więc rezerwa z `resource_access[<klient>].roles`
@@ -34,9 +36,9 @@ członkostwa, ale ról nie daje — taka osoba dostaje odmowę „brak roli”.
    bez nowych zależności (`node:crypto`, RS256, klucze z JWKS wystawcy, `iss`, `aud`, `azp`, `exp`, `nonce`) — te same
    zasady co weryfikator w `dbqm45/di-service-template`.
 2. **Organizacja z tokenu.** `CI_SUITE_ORGANIZATION` (alias, np. `acme`) wskazuje organizację suity pierwszej
-   organizacji instalacji (`homeOrgId`). Osoba spoza niej nie wchodzi („not a member of the organization”). Więcej
-   organizacji instalacji na suicie — gdy zespół spoza pierwszej organizacji będzie tego potrzebował (osobny krok, z
-   polem organizacji suity przy organizacji i trasą operatora).
+   organizacji instalacji (`homeOrgId`). Zmienione w kroku 7 planu wielodostępności: organizacja nie jest już bramką,
+   wchodzi osoba z rolą w co najmniej jednej organizacji tokenu (decyzja 1). Odmowa „not a member of the
+   organization” zostaje dla tokenu bez żadnej organizacji.
 3. **Rola z tokenu przy każdym logowaniu.** `admin` → Admin, `editor` → Member, `viewer` → Viewer; brak roli → odmowa
    („no role in DI Definition”). Owner nie przychodzi z suity: Owner zostaje, dopóki token daje `admin`; token z niższą
    rolą obniża go. Zmiana roli w suicie działa od następnego logowania osoby; do tego czasu sesja (do 7 dni) ma rolę
@@ -49,6 +51,28 @@ członkostwa, ale ról nie daje — taka osoba dostaje odmowę „brak roli”.
    gdy token obniży poprzedniego.
 6. **Czego osoba suity nie dostaje:** operatora instalacji (to e-mail z `CI_OPERATOR_EMAILS`), zaproszeń (zaproszenie
    jest na e-mail; w suicie dostęp nadaje rola w produkcie — `di-identity`: `role grant di-definition:<rola>`).
+
+## Wiele organizacji (krok 7 planu wielodostępności, 2026-12-24)
+
+Decyzje 1–4 z `docs/plan-wielodostepnosc.md`; kształt claimu `organization` bez zmian.
+
+1. **Członkostwa z tokenu przy każdym logowaniu.** Każda organizacja tokenu z rolą tej aplikacji daje członkostwo
+   w organizacji instalacji o tym aliasie (`CI_SUITE_ORGANIZATION` → pierwsza organizacja, inne → organizacja z polem
+   `suite` = alias), z rolą jak wyżej. Organizacja tokenu bez roli nie daje członkostwa. Członkostwo w organizacji
+   z aliasem suity, której nie ma już w tokenie (albo bez roli), znika razem z sesjami osoby w niej; członkostwa
+   w organizacjach bez aliasu suity (np. z zaproszenia) zostają.
+2. **Organizacja startowa.** Sesja pamięta tylko bieżącą organizację: `CI_SUITE_ORGANIZATION`, jeśli osoba ma w niej
+   rolę, inaczej pierwsza według aliasu.
+3. **Przełączanie.** `GET /api/auth/me` zwraca `organizations: [{ id, name, alias, role }]` (bieżąca w `org`).
+   `POST /api/session/organization` z `{ organization: <id> }` przenosi sesję (rola Viewer wystarczy); organizacja
+   spoza listy osoby — 403, zły body — 422. Zmiana z nagłówkiem `x-ci-organization` innym niż organizacja sesji
+   dostaje 409 (karta otwarta przed przełączeniem w innej); nagłówek nigdy nie wybiera organizacji, a samo
+   przełączenie i wylogowanie go nie sprawdzają.
+4. **Zakładanie organizacji.** Pierwsze logowanie osoby z `admin` w organizacji suity, której instalacja jeszcze nie
+   ma, zakłada ją (nazwa = alias) z tą osobą jako Ownerem i pierwszą przestrzenią `demo~<alias>` w trybie demo;
+   wpis w audycie organizacji i instalacji. Rola niższa niż `admin` organizacji nie zakłada. Owner w jednej
+   organizacji nie jest Ownerem w innej.
+5. **Jedna organizacja działa jak dziś:** lista ma jedną pozycję, konto, rola i przestrzenie bez zmian.
 
 ## Konfiguracja
 
@@ -86,15 +110,18 @@ też `components.css`, więc menu nie wstawia już własnego stylu (README, „W
 - SL-02: logowanie przekierowuje do wystawcy z `code_challenge` (S256), `state`, `nonce`, zakresem
   `openid profile organization:*` i adresem powrotu; `state` w krótkim ciasteczku.
 - SL-03: osoba z rolą `editor` w organizacji wchodzi jako Member; drugie logowanie to to samo konto.
-- SL-04: osoba spoza `CI_SUITE_ORGANIZATION` i osoba bez roli są odrzucone z czytelnym powodem; sesji brak.
+- SL-04: osoba bez żadnej organizacji i osoba bez roli w żadnej są odrzucone z czytelnym powodem; sesji brak.
 - SL-05: token podpisany obcym kluczem, z innym `aud`/`azp`, `nonce` albo przeterminowany — odrzucony.
 - SL-06: pierwsza osoba z `admin` na pustej instalacji zostaje Ownerem; Owner zostaje przy `admin`, spada przy `viewer`.
 - SL-07: osoba suity nie jest operatorem i nie ma e-maila w `/api/auth/me`.
 - SL-08: claim `organization` jako lista — członkostwo tak, role nie: odmowa „brak roli”, nawet z rolą na wierzchu.
-- SL-09: claim jako obiekt — role skonfigurowanej organizacji, nie z wierzchu; osoba w dwóch organizacjach dostaje
-  rolę tylko z `CI_SUITE_ORGANIZATION` (admin w acme, viewer w globex, skonfigurowany globex → tylko Viewer).
-- SL-10: role tylko innej organizacji nie dają dostępu; sama rola `admin` na wierzchu też nie (odmowa „brak roli”).
-- SL-11: zniekształcone wpisy organizacji nie dają ról.
+- SL-09: claim jako obiekt — każda organizacja tokenu daje własną rolę, start w `CI_SUITE_ORGANIZATION`; SL-09b:
+  admin w acme i viewer w globex, skonfigurowany globex → Viewer w globex i start tam.
+- SL-10: role z wierzchu nigdy się nie liczą; organizacja bez roli nie daje członkostwa.
+- SL-11: zniekształcone wpisy organizacji i aliasy nie dają ról.
+- SL-15–SL-22 (wiele organizacji): zakładanie przez admina z przestrzenią demo; trzy organizacje, jedna bez roli;
+  przełączanie tylko na organizację osoby (403, 422, 401, brak Origin); Owner w jednej nie jest Ownerem w drugiej;
+  start poza organizacją domyślną; utrata organizacji z tokenu; 409 z nieaktualnej karty; jedna organizacja jak dziś.
 
 Na żywo: lokalny Keycloak z realmem `suite`, organizacja i konto testowe jak przy Release Control
 (`dbqm45/pdi` `docs/plan-budowy-suity.md`, stan 2026-11-25).

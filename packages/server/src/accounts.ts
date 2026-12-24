@@ -341,36 +341,95 @@ export class Accounts {
   }
 
   /**
-   * Logs in a person from the suite (docs/SUITE-LOGIN-PLAN.md) into the first organization: only a member of the
-   * suite organization `organization`, with the role the token gives now. Owner does not come from the suite: a person
-   * with `admin` becomes Owner when the organization has none (also the very first login), and stays Owner while the
-   * token still says `admin`. Returns the new session id; errors are ConnectError with a message for the login screen.
+   * Logs in a person from the suite (docs/SUITE-LOGIN-PLAN.md, docs/plan-wielodostepnosc.md decisions 1, 2 and 4): a
+   * membership in each suite organization of the token where the person has a role here, with the role the token gives
+   * now; the memberships and sessions of suite organizations no longer in the token end. `defaultAlias`
+   * (CI_SUITE_ORGANIZATION) is the first organization; another alias is the organization with that `suite`, which a
+   * person with `admin` sets up at their first login (once the first one exists) and which nobody else can. Owner does
+   * not come from the suite: in each organization a person with `admin` becomes Owner when it has none (also the very
+   * first login), and stays Owner while the token still says `admin`. The session starts in the first organization when
+   * the person is in it, else in their first by alias. Returns the new session id and the organizations set up now;
+   * errors are ConnectError with a message for the login screen.
    */
-  async suiteLogin(person: SuitePerson, organization: string): Promise<{ id: string }> {
-    if (!person.organizations.includes(organization)) throw new ConnectError('not_member', NOT_SUITE_MEMBER);
-    const role = suiteRole(person.roles);
-    if (!role) throw new ConnectError('no_role', NO_SUITE_ROLE);
+  async suiteLogin(person: SuitePerson, defaultAlias: string): Promise<{ id: string; created: Org[] }> {
+    if (!person.organizations.length) throw new ConnectError('not_member', NOT_SUITE_MEMBER);
+    const roles = person.organizations.flatMap((alias) => {
+      const role = suiteRole(person.roles[alias] ?? []);
+      return role ? [{ alias, role }] : [];
+    });
+    if (!roles.length) throw new ConnectError('no_role', NO_SUITE_ROLE);
     return this.serial(async () => {
       const now = new Date().toISOString();
-      let org = this.orgs[0];
-      if (!org) {
-        if (role !== 'admin') throw new ConnectError('not_set_up', SUITE_NOT_SET_UP);
-        org = this.newFirstOrg(now);
-        this.orgs.push(org);
-        await this.backend.write('orgs.json', this.orgs);
+      const created: Org[] = [];
+      let orgsChanged = false;
+      const given: { org: Org; role: Exclude<Role, 'owner'> }[] = [];
+      // The first organization before the others: an empty installation gets it from its first admin.
+      for (const { alias, role } of [...roles].sort((x, y) => Number(y.alias === defaultAlias) - Number(x.alias === defaultAlias))) {
+        let org = alias === defaultAlias ? this.orgs[0] : this.orgs.find((o, i) => i > 0 && o.suite === alias);
+        if (!org && role === 'admin') {
+          if (alias === defaultAlias) {
+            this.orgs.push((org = this.newFirstOrg(now)));
+            orgsChanged = true;
+          } else if (this.orgs.length) {
+            this.orgs.push((org = { id: randomUUID(), name: alias, createdAt: now, suite: alias }));
+            created.push({ ...org });
+            orgsChanged = true;
+          }
+        }
+        if (org) given.push({ org, role });
       }
-      const orgId = org.id;
+      if (!given.length) throw new ConnectError('not_set_up', SUITE_NOT_SET_UP);
+      if (orgsChanged) await this.backend.write('orgs.json', this.orgs);
       let user = this.users.find((u) => u.provider === 'suite' && u.subject === person.sub);
       if (user) Object.assign(user, { name: person.name, lastLoginAt: now });
       else this.users.push((user = { id: randomUUID(), provider: 'suite', subject: person.sub, name: person.name, email: '', createdAt: now, lastLoginAt: now }));
       const userId = user.id;
-      const current = this.membership(userId, orgId);
-      const ownerless = !this.memberships.some((m) => m.orgId === orgId && m.role === 'owner' && m.userId !== userId);
-      const next: Role = role === 'admin' && (current?.role === 'owner' || ownerless) ? 'owner' : role;
-      this.setMembership(userId, orgId, next);
+      const kept = new Set(given.map((g) => g.org.id));
+      // Organizations of the suite (the first one and those with an alias) are the token's to give; others stay.
+      const fromSuite = (orgId: string) => orgId === this.homeOrgId || !!this.orgs.find((o) => o.id === orgId)?.suite;
+      const gone = new Set(this.memberships.filter((m) => m.userId === userId && fromSuite(m.orgId) && !kept.has(m.orgId)).map((m) => m.orgId));
+      this.memberships = this.memberships.filter((m) => !(m.userId === userId && gone.has(m.orgId)));
+      for (const { org, role } of given) {
+        const current = this.membership(userId, org.id);
+        const ownerless = !this.memberships.some((m) => m.orgId === org.id && m.role === 'owner' && m.userId !== userId);
+        this.setMembership(userId, org.id, role === 'admin' && (current?.role === 'owner' || ownerless) ? 'owner' : role);
+      }
+      if (gone.size) {
+        this.sessions = this.sessions.filter((x) => !(x.userId === userId && x.orgId && gone.has(x.orgId)));
+        await this.backend.write('sessions.json', this.sessions);
+      }
       await this.backend.write('users.json', this.users);
       await this.backend.write('memberships.json', this.memberships);
-      return { id: await this.openSession(userId, orgId, now) };
+      const home = given.find((g) => g.org.id === this.homeOrgId);
+      const start = home ?? [...given].sort((x, y) => (x.org.suite ?? '').localeCompare(y.org.suite ?? ''))[0]!;
+      return { id: await this.openSession(userId, start.org.id, now), created };
+    });
+  }
+
+  /** The organizations of a person, with their role in each: the first one first, then by alias or name. */
+  organizationsOf(userId: string): { id: string; name: string; alias?: string; role: Role }[] {
+    return this.memberships
+      .filter((m) => m.userId === userId)
+      .flatMap((m) => {
+        const o = this.orgs.find((x) => x.id === m.orgId);
+        return o ? [{ id: o.id, name: o.name, ...(o.suite && { alias: o.suite }), role: m.role }] : [];
+      })
+      .sort((x, y) => Number(y.id === this.homeOrgId) - Number(x.id === this.homeOrgId) || (x.alias ?? x.name).localeCompare(y.alias ?? y.name));
+  }
+
+  /**
+   * Moves the session to another organization of its person (decision 3); returns that organization with the role
+   * there. An organization without a membership, a nonexistent one included, is 403.
+   */
+  async switchOrg(sessionId: string, orgId: string): Promise<{ id: string; name: string; alias?: string; role: Role }> {
+    return this.serial(async () => {
+      const s = this.sessions.find((x) => same(x.hash, sha256(sessionId)));
+      if (!s) throw httpError(401, 'Log in first.');
+      const target = this.organizationsOf(s.userId).find((o) => o.id === orgId);
+      if (!target) throw httpError(403, 'You are not a member of this organization.');
+      s.orgId = orgId;
+      await this.backend.write('sessions.json', this.sessions);
+      return target;
     });
   }
 

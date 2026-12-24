@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SUITE_CALLBACK_PATH, SUITE_LOGIN_COOKIE, suiteClaims, type SuiteLoginConfig } from '../src/suite-login.js';
 import type { SuiteApps } from '../src/suite-apps.js';
-import { ADA, cookieNamed, fakeAtlassian, login, loginError, removeDir, startAccounts, tempDir, type App } from './accounts-helpers.js';
+import { ADA, browser, cookieNamed, fakeAtlassian, login, loginError, removeDir, startAccounts, tempDir, type App } from './accounts-helpers.js';
 
 // Login through the suite's identity service (docs/SUITE-LOGIN-PLAN.md) against a fake OpenID provider: discovery,
 // JWKS and a token endpoint that checks PKCE and issues an RS256 ID token with the claims the test chooses. The claims
@@ -140,14 +140,19 @@ describe('login through the suite identity service', () => {
     expect(fake.state.tokenForms.at(-1)?.get('code_verifier')).toMatch(/^[\w-]{43,}$/);
   });
 
-  it('SL-04: a person outside the organization or without a role is refused with a reason, without a session', async () => {
+  it('SL-04: a person in no organization or without a role in any is refused with a reason, without a session', async () => {
     const fake = fakeSuite();
     running = await startAccounts(dir, { suite });
-    fake.state.claims = person(['admin'], ['globex']);
+    fake.state.claims = person(['admin'], []);
     const outside = await suiteLogin(running.app, fake);
     expect(outside.session).toBeUndefined();
     expect(loginError(outside.back.headers.location)).toMatch(/not a member of the organization/);
-    fake.state.claims = person([]);
+    // Another organization is no longer refused as such (step 7), but it waits until the default one is set up.
+    fake.state.claims = person(['admin'], ['globex']);
+    const early = await suiteLogin(running.app, fake);
+    expect(early.session).toBeUndefined();
+    expect(loginError(early.back.headers.location)).toMatch(/not set up yet/);
+    fake.state.claims = person([], ['acme', 'globex']);
     const noRole = await suiteLogin(running.app, fake);
     expect(noRole.session).toBeUndefined();
     expect(loginError(noRole.back.headers.location)).toMatch(/no role in DI Definition/);
@@ -221,66 +226,199 @@ describe('login through the suite identity service', () => {
     expect(loginError(refused.back.headers.location)).toMatch(/no role in DI Definition/);
   });
 
-  it('SL-09: the organization claim as an object takes the roles of the configured organization only', async () => {
+  const roleIn = (roles: string[]) => ({ resource_access: { 'di-definition': { roles } }, groups: [] });
+  /** The person's organizations from `/api/auth/me`, as alias → role. */
+  const orgsOf = async (session?: string) => Object.fromEntries(((await me(running!.app, session)).organizations as { alias: string; role: string }[]).map((o) => [o.alias, o.role]));
+
+  it('SL-09: each organization of the token gives its own role, and the default one is where the person starts', async () => {
     const fake = fakeSuite();
     running = await startAccounts(dir, { suite });
     fake.state.claims = perOrg({ acme: { resource_access: { 'di-definition': { roles: ['admin'] }, 'di-release': { roles: ['viewer'] } }, groups: ['/admins'] } });
     expect((await me(running.app, (await suiteLogin(running.app, fake)).session)).user.role).toBe('owner');
-    // A person in two organizations, editor in acme and admin in globex: only acme's role counts.
-    fake.state.claims = perOrg(
-      { globex: { resource_access: { 'di-definition': { roles: ['admin'] } }, groups: [] }, acme: { resource_access: { 'di-definition': { roles: ['editor'] } }, groups: [] } },
-      ['viewer'],
-      'f1d2c3b4-0000-4000-8000-000000000002',
-    );
-    expect((await me(running.app, (await suiteLogin(running.app, fake)).session)).user).toMatchObject({ role: 'member' });
+    // Editor in acme and admin in globex: Member in acme, where the session starts, and the first Owner of globex.
+    fake.state.claims = perOrg({ globex: roleIn(['admin']), acme: roleIn(['editor']) }, ['viewer'], 'f1d2c3b4-0000-4000-8000-000000000002');
+    const { session } = await suiteLogin(running.app, fake);
+    expect((await me(running.app, session)).user).toMatchObject({ role: 'member' });
+    expect((await me(running.app, session)).org.id).toBe(running.accounts.homeOrgId);
+    expect(await orgsOf(session)).toEqual({ acme: 'member', globex: 'owner' });
   });
 
-  it('SL-09b: admin in acme and viewer in globex, with globex configured, is Viewer only', async () => {
+  it('SL-09b: admin in acme and viewer in globex, with globex configured, is Viewer in globex and starts there', async () => {
     const fake = fakeSuite();
     running = await startAccounts(dir, { suite: { ...suite, organization: 'globex' } });
     fake.state.claims = person(['admin'], ['globex']);
     await suiteLogin(running.app, fake); // the first Owner
-    fake.state.claims = perOrg(
-      { acme: { resource_access: { 'di-definition': { roles: ['admin'] } }, groups: [] }, globex: { resource_access: { 'di-definition': { roles: ['viewer'] } }, groups: [] } },
-      [],
-      'f1d2c3b4-0000-4000-8000-000000000005',
-    );
-    expect((await me(running.app, (await suiteLogin(running.app, fake)).session)).user.role).toBe('viewer');
-    expect(suiteClaims(fake.state.claims, { clientId: 'di-definition', organization: 'globex' }).roles).toEqual(['viewer']);
+    fake.state.claims = perOrg({ acme: roleIn(['admin']), globex: roleIn(['viewer']) }, [], 'f1d2c3b4-0000-4000-8000-000000000005');
+    const { session } = await suiteLogin(running.app, fake);
+    expect((await me(running.app, session)).user.role).toBe('viewer');
+    expect(await orgsOf(session)).toEqual({ globex: 'viewer', acme: 'owner' });
+    expect(suiteClaims(fake.state.claims, { clientId: 'di-definition' }).roles).toEqual({ acme: ['admin'], globex: ['viewer'] });
   });
 
-  it('SL-10: roles of another organization or of the top level are never taken', async () => {
+  it('SL-10: roles of the top level are never taken; an organization without a role gives no membership', async () => {
     const fake = fakeSuite();
     running = await startAccounts(dir, { suite });
     fake.state.claims = person(['admin']);
     await suiteLogin(running.app, fake); // the first Owner
-    // Member of acme without roles there, admin only in globex, nothing at the top level: refused.
-    fake.state.claims = perOrg({ acme: { groups: [] }, globex: { resource_access: { 'di-definition': { roles: ['admin'] } }, groups: [] } }, [], 'f1d2c3b4-0000-4000-8000-000000000003');
-    const refused = await suiteLogin(running.app, fake);
-    expect(refused.session).toBeUndefined();
-    expect(loginError(refused.back.headers.location)).toMatch(/no role in DI Definition/);
-    // The same with a top-level viewer role (the realm before the switch): still refused, no fallback.
-    fake.state.claims = perOrg({ acme: { groups: [] }, globex: { resource_access: { 'di-definition': { roles: ['admin'] } }, groups: [] } }, ['viewer'], 'f1d2c3b4-0000-4000-8000-000000000003');
-    expect(loginError((await suiteLogin(running.app, fake)).back.headers.location)).toMatch(/no role in DI Definition/);
+    // Member of acme without roles there, admin in globex, a top-level viewer role: globex only, where the session starts.
+    fake.state.claims = perOrg({ acme: { groups: [] }, globex: roleIn(['admin']) }, ['viewer'], 'f1d2c3b4-0000-4000-8000-000000000003');
+    const elsewhere = await suiteLogin(running.app, fake);
+    expect(await orgsOf(elsewhere.session)).toEqual({ globex: 'owner' });
+    expect((await me(running.app, elsewhere.session)).org.id).not.toBe(running.accounts.homeOrgId);
     // A top-level admin only, member of acme without roles there: refused (no role).
     fake.state.claims = perOrg({ acme: { groups: [] } }, ['admin'], 'f1d2c3b4-0000-4000-8000-000000000006');
     const topOnly = await suiteLogin(running.app, fake);
     expect(topOnly.session).toBeUndefined();
     expect(loginError(topOnly.back.headers.location)).toMatch(/no role in DI Definition/);
-    // Only in globex, even with roles there: not a member.
-    fake.state.claims = perOrg({ globex: { resource_access: { 'di-definition': { roles: ['admin'] } }, groups: [] } }, ['admin'], 'f1d2c3b4-0000-4000-8000-000000000004');
-    expect(loginError((await suiteLogin(running.app, fake)).back.headers.location)).toMatch(/not a member of the organization/);
   });
 
-  it('SL-11: malformed organization entries grant nothing', () => {
-    const cfg = { clientId: 'di-definition', organization: 'acme' };
-    expect(suiteClaims({ organization: { acme: { resource_access: { 'di-definition': { roles: 'admin' } } } } }, cfg).roles).toEqual(['admin']);
-    expect(suiteClaims({ organization: { acme: ['x'] }, resource_access: { 'di-definition': { roles: ['viewer'] } } }, cfg)).toEqual({ organizations: ['acme'], roles: [] });
-    expect(suiteClaims({ organization: ['acme'], resource_access: { 'di-definition': { roles: ['admin'] } } }, cfg)).toEqual({ organizations: ['acme'], roles: [] });
-    expect(suiteClaims({ organization: { acme: { resource_access: { 'di-definition': { roles: [1, null] } } } } }, cfg)).toEqual({ organizations: ['acme'], roles: [] });
-    expect(suiteClaims({ organization: { acme: { resource_access: [] } }, resource_access: 'admin' }, cfg)).toEqual({ organizations: ['acme'], roles: [] });
-    expect(suiteClaims({ organization: 42 }, cfg)).toEqual({ organizations: [], roles: [] });
-    expect(suiteClaims(JSON.parse('{"organization":{"__proto__":{"resource_access":{"di-definition":{"roles":["admin"]}}}}}'), cfg).roles).toEqual([]);
+  it('SL-11: malformed organization entries and aliases grant nothing', () => {
+    const cfg = { clientId: 'di-definition' };
+    expect(suiteClaims({ organization: { acme: { resource_access: { 'di-definition': { roles: 'admin' } } } } }, cfg).roles).toEqual({ acme: ['admin'] });
+    expect(suiteClaims({ organization: { acme: ['x'] }, resource_access: { 'di-definition': { roles: ['viewer'] } } }, cfg)).toEqual({ organizations: ['acme'], roles: { acme: [] } });
+    expect(suiteClaims({ organization: ['acme'], resource_access: { 'di-definition': { roles: ['admin'] } } }, cfg)).toEqual({ organizations: ['acme'], roles: {} });
+    expect(suiteClaims({ organization: { acme: { resource_access: { 'di-definition': { roles: [1, null] } } } } }, cfg)).toEqual({ organizations: ['acme'], roles: { acme: [] } });
+    expect(suiteClaims({ organization: { acme: { resource_access: [] } }, resource_access: 'admin' }, cfg)).toEqual({ organizations: ['acme'], roles: { acme: [] } });
+    expect(suiteClaims({ organization: 42 }, cfg)).toEqual({ organizations: [], roles: {} });
+    expect(suiteClaims(JSON.parse('{"organization":{"__proto__":{"resource_access":{"di-definition":{"roles":["admin"]}}}}}'), cfg).roles).toEqual({});
+    // An alias the application cannot use (spaces, capitals, a `~`, too long) is left out, with its roles.
+    const odd = { 'Bad Alias': roleIn(['admin']), 'ac~me': roleIn(['admin']), [`a${'b'.repeat(63)}`]: roleIn(['admin']), globex: roleIn(['editor']) };
+    expect(suiteClaims({ organization: odd }, cfg)).toEqual({ organizations: ['globex'], roles: { globex: ['editor'] } });
+    expect(suiteClaims({ organization: ['acme', 'Bad Alias'] }, cfg).organizations).toEqual(['acme']);
+  });
+
+  describe('several organizations (decisions 1-4)', () => {
+    const ADMIN = 'f1d2c3b4-0000-4000-8000-0000000000a1';
+    const BOB = 'f1d2c3b4-0000-4000-8000-0000000000b1';
+    /** An admin who sets up acme, beta and gamma: the Owner of each. */
+    const setUp = async (fake: ReturnType<typeof fakeSuite>) => {
+      fake.state.claims = perOrg({ acme: roleIn(['admin']), beta: roleIn(['admin']), gamma: roleIn(['admin']) }, [], ADMIN);
+      return (await suiteLogin(running!.app, fake)).session!;
+    };
+    const orgIdOf = (alias: string) => running!.accounts.allOrgs().find((o) => o.suite === alias)?.id;
+    const switchTo = (session: string | undefined, organization: unknown, headers: Record<string, string> = {}) =>
+      running!.app.inject({ method: 'POST', url: '/api/session/organization', headers: { ...browser(session), ...headers }, payload: { organization } });
+
+    it('SL-15: an admin sets up each new organization, as its Owner, with a first workspace in demo mode', async () => {
+      const fake = fakeSuite();
+      running = await startAccounts(dir, { suite });
+      const session = await setUp(fake);
+      expect(await orgsOf(session)).toEqual({ acme: 'owner', beta: 'owner', gamma: 'owner' });
+      for (const alias of ['beta', 'gamma']) {
+        const id = orgIdOf(alias)!;
+        const w = running.workspaces.all().filter((x) => x.orgId === id);
+        expect(w.map((x) => x.id), alias).toEqual([`demo~${alias}`]);
+        expect((await w[0]!.store.settings()).mode, alias).toBe('demo');
+      }
+      // Logging in again creates nothing more.
+      const count = running.accounts.allOrgs().length;
+      await suiteLogin(running.app, fake);
+      expect(running.accounts.allOrgs()).toHaveLength(count);
+      expect(running.workspaces.all().filter((x) => x.id.startsWith('demo~'))).toHaveLength(2);
+    });
+
+    it('SL-16: three organizations, one without a role: a different role in each, no membership where there is none', async () => {
+      const fake = fakeSuite();
+      running = await startAccounts(dir, { suite });
+      await setUp(fake);
+      fake.state.claims = perOrg({ acme: roleIn(['viewer']), beta: roleIn(['editor']), gamma: { groups: [] } }, [], BOB);
+      const { session } = await suiteLogin(running.app, fake);
+      expect(await orgsOf(session)).toEqual({ acme: 'viewer', beta: 'member' });
+      expect((await me(running.app, session)).user.role).toBe('viewer');
+      const moved = await switchTo(session, orgIdOf('beta'));
+      expect(moved.statusCode).toBe(200);
+      expect(moved.json()).toMatchObject({ id: orgIdOf('beta'), alias: 'beta', role: 'member' });
+      expect((await me(running.app, session)).user.role).toBe('member');
+      expect((await me(running.app, session)).org.id).toBe(orgIdOf('beta'));
+    });
+
+    it('SL-17: the switch takes only an organization of the person: another one, an unknown one or a bad body is refused', async () => {
+      const fake = fakeSuite();
+      running = await startAccounts(dir, { suite });
+      await setUp(fake);
+      fake.state.claims = perOrg({ acme: roleIn(['viewer']), beta: roleIn(['editor']), gamma: { groups: [] } }, [], BOB);
+      const { session } = await suiteLogin(running.app, fake);
+      expect((await switchTo(session, orgIdOf('gamma'))).statusCode).toBe(403);
+      expect((await switchTo(session, '00000000-0000-4000-8000-000000000000')).statusCode).toBe(403);
+      expect((await switchTo(session, 42)).statusCode).toBe(422);
+      expect((await switchTo(undefined, orgIdOf('beta'))).statusCode).toBe(401);
+      const noOrigin = await running.app.inject({ method: 'POST', url: '/api/session/organization', headers: { cookie: session! }, payload: { organization: orgIdOf('beta') } });
+      expect(noOrigin.statusCode).toBe(403);
+      expect((await me(running.app, session)).org.id).toBe(running.accounts.homeOrgId);
+    });
+
+    it('SL-18: Owner in one organization is not Owner in another', async () => {
+      const fake = fakeSuite();
+      running = await startAccounts(dir, { suite });
+      await setUp(fake);
+      // A second admin of beta: Admin there, beta already has its Owner.
+      fake.state.claims = perOrg({ beta: roleIn(['admin']) }, [], BOB);
+      expect(await orgsOf((await suiteLogin(running.app, fake)).session)).toEqual({ beta: 'admin' });
+      // The first admin keeps admin in acme and becomes viewer in beta: Owner of acme, Viewer of beta.
+      fake.state.claims = perOrg({ acme: roleIn(['admin']), beta: roleIn(['viewer']), gamma: roleIn(['admin']) }, [], ADMIN);
+      const { session } = await suiteLogin(running.app, fake);
+      expect(await orgsOf(session)).toEqual({ acme: 'owner', beta: 'viewer', gamma: 'owner' });
+      await switchTo(session, orgIdOf('beta'));
+      const members = await running.app.inject({ method: 'GET', url: '/api/members', headers: browser(session) });
+      expect(members.statusCode).toBe(403);
+    });
+
+    it('SL-19: outside the default organization the session starts in the first organization by alias', async () => {
+      const fake = fakeSuite();
+      running = await startAccounts(dir, { suite });
+      await setUp(fake);
+      fake.state.claims = perOrg({ gamma: roleIn(['viewer']), beta: roleIn(['viewer']) }, [], BOB);
+      const { session } = await suiteLogin(running.app, fake);
+      expect((await me(running.app, session)).org.id).toBe(orgIdOf('beta'));
+      // Without the admin role a new organization is not set up: refused when it is the only one, skipped otherwise.
+      fake.state.claims = perOrg({ delta: roleIn(['editor']) }, [], 'f1d2c3b4-0000-4000-8000-0000000000d1');
+      expect(loginError((await suiteLogin(running.app, fake)).back.headers.location)).toMatch(/not set up yet/);
+      fake.state.claims = perOrg({ delta: roleIn(['editor']), acme: roleIn(['editor']) }, [], 'f1d2c3b4-0000-4000-8000-0000000000d1');
+      expect(await orgsOf((await suiteLogin(running.app, fake)).session)).toEqual({ acme: 'member' });
+      expect(orgIdOf('delta')).toBeUndefined();
+    });
+
+    it('SL-20: an organization no longer in the token loses its membership and its sessions at the next login', async () => {
+      const fake = fakeSuite();
+      running = await startAccounts(dir, { suite });
+      await setUp(fake);
+      fake.state.claims = perOrg({ acme: roleIn(['viewer']), beta: roleIn(['editor']) }, [], BOB);
+      const first = (await suiteLogin(running.app, fake)).session;
+      await switchTo(first, orgIdOf('beta'));
+      fake.state.claims = perOrg({ acme: roleIn(['viewer']) }, [], BOB);
+      const second = (await suiteLogin(running.app, fake)).session;
+      expect(await orgsOf(second)).toEqual({ acme: 'viewer' });
+      expect((await me(running.app, first)).user).toBeNull();
+      expect((await switchTo(second, orgIdOf('beta'))).statusCode).toBe(403);
+    });
+
+    it('SL-21: a change from a tab that shows another organization is refused (409); the header never chooses one', async () => {
+      const fake = fakeSuite();
+      running = await startAccounts(dir, { suite });
+      const session = await setUp(fake);
+      const home = running.accounts.homeOrgId!;
+      const post = (org: string) => running!.app.inject({ method: 'POST', url: '/api/decisions', headers: { ...browser(session), 'x-ci-organization': org }, payload: {} });
+      expect((await post(orgIdOf('beta')!)).statusCode).toBe(409);
+      expect((await post(home)).statusCode).not.toBe(409);
+      // Reads are not blocked, and the header does not move the session.
+      const read = await running.app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: session, 'x-ci-organization': orgIdOf('beta')! } });
+      expect(read.json().org.id).toBe(home);
+      // The switch itself is not blocked by the tab it comes from.
+      expect((await switchTo(session, orgIdOf('beta'), { 'x-ci-organization': home })).statusCode).toBe(200);
+      expect((await post(home)).statusCode).toBe(409);
+    });
+
+    it('SL-22: one organization works as before: no list to choose from, the same account and role', async () => {
+      const fake = fakeSuite();
+      running = await startAccounts(dir, { suite });
+      fake.state.claims = person(['admin']);
+      const { session } = await suiteLogin(running.app, fake);
+      const body = await me(running.app, session);
+      expect(body.user.role).toBe('owner');
+      expect(body.organizations).toEqual([{ id: running.accounts.homeOrgId, name: body.org.name, alias: 'acme', role: 'owner' }]);
+      expect(running.accounts.allOrgs()).toHaveLength(1);
+      expect(running.workspaces.all().map((w) => w.id)).toEqual(['default']);
+    });
   });
 
   it('SL-12: the app switcher lists the suite organization\'s applications for a suite person, nothing for anyone else', async () => {
