@@ -121,10 +121,10 @@ describe('a person in several organizations', () => {
   it('MO-07: a suite login changes only the membership of the organization it lets into', async () => {
     const { orgId } = await secondOrg();
     await restart({ suite: suite('acme') });
-    const person = { sub: 'f1d2c3b4-0000-4000-8000-000000000001', name: 'Ola Test', organizations: ['acme'], roles: ['editor'] };
+    const person = { sub: 'f1d2c3b4-0000-4000-8000-000000000001', name: 'Ola Test', organizations: ['acme'], roles: { acme: ['editor'] } };
     await app.accounts.suiteLogin(person, 'acme');
     await app.accounts.admit({ provider: 'suite', subject: person.sub, name: person.name, email: '' }, 'admin', orgId);
-    await app.accounts.suiteLogin({ ...person, roles: ['viewer'] }, 'acme');
+    await app.accounts.suiteLogin({ ...person, roles: { acme: ['viewer'] } }, 'acme');
     expect(app.accounts.members().find((m) => m.name === person.name)?.role).toBe('viewer');
     expect(app.accounts.members(orgId).find((m) => m.name === person.name)?.role).toBe('admin');
   });

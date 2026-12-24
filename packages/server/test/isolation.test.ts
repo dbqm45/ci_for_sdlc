@@ -39,6 +39,7 @@ const GLOBAL: Record<string, 'none' | 'organization' | 'first' | 'operator' | 's
   'GET /api/beta/survey-definitions': 'none',
   'POST /api/auth/logout': 'organization',
   'GET /api/auth/me': 'organization',
+  'POST /api/session/organization': 'organization',
   'GET /api/suite/apps': 'organization',
   'GET /api/workspaces': 'organization',
   'POST /api/workspaces': 'organization',
@@ -197,7 +198,10 @@ describe.each([['files'], ['postgres']] as const)('organizations are kept apart 
       expect((await get(who, '/api/tokens')).json()).toEqual([]);
       const { changes } = (await get(who, '/api/changes')).json() as { changes: { change: string; items: unknown[] }[] };
       expect(changes.map((c) => [c.change, c.items.length])).toEqual([['CHG-1', 1]]);
-      expect((await get(who, '/api/auth/me')).body).not.toMatch(foreign());
+      // The list of the person's own organizations (decision 3) is the one place another organization shows: only to a member of it.
+      const { organizations, ...me } = (await get(who, '/api/auth/me')).json() as { organizations: { id: string; name: string }[] };
+      expect(JSON.stringify(me)).not.toMatch(foreign());
+      expect(organizations.some((o) => o.id === globex.org), who === eve ? 'eve' : 'ann').toBe(who === eve);
     }
     expect((await get(gus, '/api/workspaces')).json()).toEqual([{ id: globex.ws, name: `Mobile ${MARK}` }]);
     expect((await get(gus, '/api/members')).body).not.toMatch(/Ann Acme|Olga Operator/);

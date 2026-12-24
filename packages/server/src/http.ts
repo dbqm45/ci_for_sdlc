@@ -157,6 +157,12 @@ export function registerGuards(app: FastifyInstance, cfg: GuardConfig) {
       const origin = req.headers.origin;
       if (!origin || origin === 'null') throw httpError(403, 'Origin header required: changes with a session come only from the app in a browser.');
       checkOrigin(req, host);
+      // The app says which organization it shows; after a switch in another tab, a change there would land in the wrong one.
+      const shown = req.headers['x-ci-organization'];
+      const route = routedPath(req.url);
+      if (typeof shown === 'string' && shown !== account.orgId && route !== '/api/session/organization' && route !== '/api/auth/logout') {
+        throw httpError(409, 'This session is now in another organization. Reload the page.');
+      }
     }
     const need = requiredRole(req.method, routedPath(req.url));
     if (!atLeast(account.role, need)) throw httpError(403, `This needs the ${need} role.`);

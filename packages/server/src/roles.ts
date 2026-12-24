@@ -76,6 +76,7 @@ const ROUTE_ROLES: Record<string, Role> = {
   'POST /beta/apply': 'viewer',
   // Anyone logged in.
   'POST /auth/logout': 'viewer',
+  'POST /session/organization': 'viewer',
 };
 
 const TABLE = Object.entries(ROUTE_ROLES).map(([k, role]) => {
