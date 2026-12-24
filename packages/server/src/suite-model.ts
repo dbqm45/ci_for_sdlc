@@ -11,8 +11,10 @@ import { checkIssuer, type SuiteLoginConfig } from './suite-login.js';
  *   di-identity:model-connection-reader), `GET <issuer origin>/api/suite/model-connection?organization=<alias>`, kept 5
  *   minutes; 404 = the organization set none, so the installation's own AI settings stay (CI_AI_* and the keys).
  * - **Calling.** With a connection, DI Definition itself calls the gateway (`gatewayFetch`), with the suite token of its
- *   model client (CI_SUITE_MODEL_CLIENT_ID/_SECRET: no role, audience di-model-gateway; never its own service token,
- *   which has roles in other suite services) or with its key (CI_AI_GATEWAY_KEY, never a provider's key).
+ *   model client (CI_SUITE_MODEL_CLIENT_ID/_SECRET: no role; each organization's token is asked with
+ *   `scope=model-gateway-<alias>`, audience `di-model-gateway:<alias>` (plus the shared `di-model-gateway` until step 8f
+ *   of DI Identity's plan), kept apart per organization, and `invalid_scope` means no token and no call; never its own
+ *   service token, which has roles in other suite services) or with its key (CI_AI_GATEWAY_KEY, never a provider's key).
  * - **Console routes.** `GET <MODEL_PATH>/models`, `POST <MODEL_PATH>/check` and `GET <MODEL_PATH>/status`, each with
  *   `?organization=<alias>`, signed by the console with CI_SUITE_MODEL_SECRET (X-DI-Timestamp, X-DI-Signature: v1=hex
  *   HMAC-SHA256 over "<timestamp>.<METHOD>.<path with query>.<body>", 5 minutes). Without the secret they do not exist.
@@ -145,7 +147,11 @@ export function parseConnection(v: unknown, organization: string): ModelConnecti
   return { organization, base_url: v.base_url, auth: v.auth, protocol: v.protocol, default_model: v.default_model as string | null, fast_model: v.fast_model as string | null, ...(listing && { listing }), updated_at: v.updated_at };
 }
 
-/** A client-credentials token of one suite client, kept until shortly before it expires. */
+/**
+ * A client-credentials token of one suite client, kept until shortly before it expires. With `scope` the token is asked
+ * for that scope only (`model-gateway-<alias>`: audience `di-model-gateway:<alias>`); DI Identity answers `invalid_scope`
+ * when the organization has none, and then there is no token.
+ */
 export class ClientToken {
   private discovery?: { tokenEndpoint: string; at: number };
   private token?: { value: string; until: number };
@@ -155,6 +161,7 @@ export class ClientToken {
     private readonly clientSecret: string,
     private readonly http: typeof fetch,
     private readonly now: () => number,
+    private readonly scope?: string,
   ) {}
 
   reset() {
@@ -166,9 +173,13 @@ export class ClientToken {
     const res = await readJson(this.http, await this.tokenEndpoint(), {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: this.clientId, client_secret: this.clientSecret }).toString(),
+      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: this.clientId, client_secret: this.clientSecret, ...(this.scope && { scope: this.scope }) }).toString(),
     });
-    if (res.status !== 200) throw new ModelConnectionError(`the token endpoint answered HTTP ${res.status} for ${this.clientId}`);
+    if (res.status !== 200) {
+      const error = res.status === 400 ? errorOf(res.text) : undefined;
+      const scope = this.scope ? ` (scope ${this.scope})` : '';
+      throw new ModelConnectionError(error === 'invalid_scope' ? `the token endpoint answered invalid_scope for ${this.clientId}${scope}: the organization has no model gateway scope` : `the token endpoint answered HTTP ${res.status} for ${this.clientId}${scope}`);
+    }
     const body = res.json();
     if (!isRecord(body) || typeof body.access_token !== 'string' || !body.access_token) throw new ModelConnectionError('the token endpoint sent no access token');
     const seconds = typeof body.expires_in === 'number' && body.expires_in > 0 ? body.expires_in : 60;
@@ -194,6 +205,7 @@ async function readJson(http: typeof fetch, url: string, init: RequestInit = {})
   if (Buffer.byteLength(text) > IDENTITY_MAX_BYTES) throw new ModelConnectionError(`${new URL(url).pathname} answered more than ${IDENTITY_MAX_BYTES} bytes`);
   return {
     status: res.status,
+    text,
     json: () => {
       try {
         return JSON.parse(text) as unknown;
@@ -202,6 +214,16 @@ async function readJson(http: typeof fetch, url: string, init: RequestInit = {})
       }
     },
   };
+}
+
+/** The OAuth `error` code of an error answer, if it has a plain one (never its description). */
+function errorOf(text: string): string | undefined {
+  try {
+    const v = JSON.parse(text) as unknown;
+    return isRecord(v) && typeof v.error === 'string' && /^[a-z_]{1,40}$/.test(v.error) ? v.error : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What an analysis uses: the organization's gateway, the installation's own settings, or no AI (and why). */
@@ -239,7 +261,7 @@ export class SuiteModel {
     private readonly suite: Pick<SuiteLoginConfig, 'issuer' | 'clientId' | 'clientSecret' | 'organization'>,
     readonly settings: SuiteModelSettings,
     private readonly opts: SuiteModelOptions = {},
-    /** Internal: the installation's own connection, whose tokens another organization's connection shares. */
+    /** Internal: the installation's own connection, whose service token another organization's connection shares. */
     root?: SuiteModel,
   ) {
     checkIssuer(suite.issuer);
@@ -251,13 +273,13 @@ export class SuiteModel {
     this.makeGatewayFetch = opts.gatewayFetch ?? ((limits) => gatewayFetch({ allowPrivate: settings.allowPrivate, ...limits }));
     this.connectionUrl = `${new URL(suite.issuer).origin}${MODEL_PATH}?${new URLSearchParams({ organization: suite.organization })}`;
     this.serviceToken = root?.serviceToken ?? new ClientToken(suite.issuer, suite.clientId, suite.clientSecret, this.http, this.now);
-    if (root) this.modelToken = root.modelToken;
-    else if (settings.modelClientSecret) this.modelToken = new ClientToken(suite.issuer, settings.modelClientId, settings.modelClientSecret, this.http, this.now);
+    // The model client's token is the organization's own: asked for its gateway's scope, never shared with another.
+    if (settings.modelClientSecret) this.modelToken = new ClientToken(suite.issuer, settings.modelClientId, settings.modelClientSecret, this.http, this.now, `model-gateway-${suite.organization}`);
   }
 
   /**
-   * The connection of the suite organization `alias`: this one for its own, otherwise one with the same client and
-   * tokens that reads `alias`'s answer. `CI_AI_GATEWAY_KEY` belongs to the installation's own organization only, so
+   * The connection of the suite organization `alias`: this one for its own, otherwise one with the same service token
+   * that reads `alias`'s answer and its own model token (scope `model-gateway-<alias>`). `CI_AI_GATEWAY_KEY` belongs to the installation's own organization only, so
    * another organization's `app_key` gateway stays off (decision 7).
    */
   forOrganization(alias: string): SuiteModel {
