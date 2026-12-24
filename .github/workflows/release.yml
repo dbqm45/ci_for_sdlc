@@ -153,13 +153,17 @@ jobs:
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
           cache-from: type=gha
 
-      # GHCR for a private repository on GitHub Free holds 500 MB; keep only the most recent images.
+      # GHCR for a private repository on GitHub Free holds 500 MB. A released version X.Y.Z and `latest` are never
+      # deleted (an installation may run any of them); of the images tagged only sha-*, the 3 newest stay. Not
+      # actions/delete-package-versions: its ignore-versions matches the digest, not the tag, and it counts the
+      # untagged image and attestation of every push, so it deleted released images (scripts/lib/prune-images.mjs).
       - name: Prune old images
-        uses: actions/delete-package-versions@v5
-        with:
-          package-name: ${{ github.event.repository.name }}
-          package-type: container
-          min-versions-to-keep: 6
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          OWNER_TYPE: ${{ github.event.repository.owner.type }}
+          PACKAGE: ${{ github.event.repository.name }}
+        run: node scripts/prune-images.mjs --keep-recent 3
 
   # A released version is never moved or re-used (SemVer rule 3): the tag is created once, on the commit
   # whose image passed the smoke test.
