@@ -36,7 +36,33 @@ export interface PdiEvent {
   occurred_at: string;
   source: string;
   contract_version: string;
+  /** Suite alias of the organization the event happened in (di-contract 0.44.0); none = pdi's default organization. */
+  organization?: string;
   payload: Record<string, unknown>;
+}
+
+/** The contract version with the envelope's `organization` (di-contract 0.44.0). */
+export const PDI_ORGANIZATION_CONTRACT_VERSION = '0.44.0';
+/** A suite organization alias as the contract allows it in `organization`. */
+export const PDI_ORGANIZATION = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+const versionParts = (v: string) => v.split('.').map(Number);
+const newer = (a: string, b: string) => {
+  const [x, y] = [versionParts(a), versionParts(b)];
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i]! > y[i]!;
+  return false;
+};
+
+/**
+ * Step 9 of docs/plan-wielodostepnosc.md: the event of an organization other than pdi's default one, with its suite
+ * alias in the (signed) envelope and at least the contract version that has the field. Without an alias the event is
+ * returned as it is: the default organization sends no field, as before.
+ */
+export function withOrganization(e: PdiEvent, alias: string | undefined): PdiEvent {
+  if (alias === undefined) return e;
+  if (!PDI_ORGANIZATION.test(alias)) throw new Error('A suite organization alias is lowercase letters, digits and hyphens.');
+  const contract_version = newer(e.contract_version, PDI_ORGANIZATION_CONTRACT_VERSION) ? e.contract_version : PDI_ORGANIZATION_CONTRACT_VERSION;
+  return { ...e, contract_version, organization: alias };
 }
 
 export interface GateDecided {

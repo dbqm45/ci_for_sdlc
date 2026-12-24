@@ -297,13 +297,13 @@ Konfiguracja: [`packages/mcp/README.md`](packages/mcp/README.md).
 | GET | `/api/drift` · `/api/history` · `/api/audit` · `/api/rules` | drift log · trend · audyt · reguły |
 | GET / PUT | `/api/settings` | ustawienia |
 | POST | `/api/webhooks/:source` | powiadomienie o zmianie (jira / confluence / figma) |
-| POST | `/api/webhooks/pdi` | `gate.decided` z pdi (podpis `X-PDI-Signature`); „Approve for implementation” zatwierdza historyjki zmiany bez blokujących ustaleń, z numerem decyzji pdi |
+| POST | `/api/webhooks/pdi` | `gate.decided` z pdi (podpis `X-PDI-Signature`); „Approve for implementation” zatwierdza historyjki zmiany bez blokujących ustaleń, z numerem decyzji pdi. Opcjonalne `organization` (alias suity, kontrakt 0.44.0) kieruje decyzję do tej organizacji, bez niego do domyślnej; alias, którego instalacja nie obsługuje, dostaje 403 bez zapisu |
 | GET | `/api/suite/connections?organization=` | stan połączeń z narzędziami dla konsoli suity (podpis `X-DI-Signature`, tylko z `CI_SUITE_CONNECTIONS_SECRET`, kontrakt di-contract 0.29.0) |
 | GET · POST · GET | `/api/suite/model-connection/models` · `/check` · `/status` `?organization=` | lista modeli gatewaya organizacji, sprawdzenie modelu i stan AI DI Definition dla konsoli suity (podpis `X-DI-Signature` nad metodą, ścieżką i treścią, tylko z `CI_SUITE_MODEL_SECRET`, kontrakt di-contract 0.40.0) |
 | GET | `/api/suite/criteria?organization=&workspace=&key=` | kryteria akceptacji historyjki (AC-1…AC-n) dla DI Quality (token organizacji o zakresie `criteria` albo, tylko dla organizacji domyślnej, token konta usługowego suity z rolą `di-definition:items-reader`; tylko z ustawieniami suity) |
 | GET/POST/DELETE | `/api/tokens`, `/api/tokens/:id` | tokeny organizacji dla maszyn (Admin, tryb kont): `read` czyta przestrzenie organizacji (GET), `criteria` — kryteria dla DI Quality; sekret widać raz, w magazynie tylko skrót SHA-256, użycie w audycie przestrzeni |
 | POST | `/api/session/organization` | przeniesienie sesji do innej organizacji osoby (`{ organization: <id> }`, tryb kont); organizacja spoza listy z `GET /api/auth/me` (`organizations`) — 403. Zmiana z nagłówkiem `x-ci-organization` innym niż organizacja sesji — 409 |
-| GET | `/api/pdi` | połączenie z pdi: konfiguracja (bez sekretu), ostatnio wysłana gotowość zmian, prośby o zatwierdzenie, kolejka zdarzeń |
+| GET | `/api/pdi` | połączenie z pdi organizacji (każda z aliasem suity ma własne): konfiguracja (bez sekretu), ostatnio wysłana gotowość zmian, prośby o zatwierdzenie, kolejka zdarzeń |
 | GET | `/api/changes` | zmiany pdi (historyjki z etykietą `change:CHG-n`): gotowość, historyjki, ostatnia prośba o zatwierdzenie |
 | POST | `/api/changes/:change/request-approval` | prośba do pdi o decyzję „Approve for implementation” dla zmiany niegotowej (`gate.requested` z blokadami jako pytaniami) |
 | GET | `/api/events` | Server-Sent Events (`analysis`, `status`) |

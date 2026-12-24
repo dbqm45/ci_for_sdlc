@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
-import { CHANGE_LABEL_PREFIX, approvalQuestions, mergeChangeReadiness, workspacePath, changeKeyOf, changeReadiness, decisionRecordedEvent, gateRequestedEvent, humanDecisionEvent, pdiOrigin, parseGateDecided, readinessEvents, targetsStatusOf, type Decision, type DecisionRecordedInput, type ItemAnalysis, type RequirementItem } from '../src/index.js';
+import { CHANGE_LABEL_PREFIX, approvalQuestions, mergeChangeReadiness, workspacePath, changeKeyOf, changeReadiness, decisionRecordedEvent, gateRequestedEvent, humanDecisionEvent, pdiOrigin, parseGateDecided, PDI_ORGANIZATION_CONTRACT_VERSION, withOrganization, readinessEvents, targetsStatusOf, type Decision, type PdiEvent, type DecisionRecordedInput, type ItemAnalysis, type RequirementItem } from '../src/index.js';
 
 // F4 (pdi docs/plan-jeden-flow-sdlc.md §6): readiness of a pdi change (CHG-n) from the stories labelled `change:CHG-n`,
 // sent to pdi as readiness.changed; gate.decided from pdi approves the stories. Envelopes: pdi contract 0.4.0.
@@ -468,8 +468,9 @@ describe('decision.recorded for every decision (D5, contract 0.17.0)', () => {
 // sends — each still stamped with the version its fields need — passes that version's event schema, and pdi's examples
 // of it are read. 0.23.0 dropped `status: reverted` from decisions; ci_for_sdlc never sends a decision status, so
 // nothing changes. 0.28.0–0.34.0 only add (tests.completed, connections-summary, problem.reported, source.kind agent,
-// service-catalog, a decision's optional authority, which ci_for_sdlc does not send).
-describe.each(['0.27.0', '0.32.0', '0.34.0'])('pdi contract %s: events sent and received stay valid', (version) => {
+// service-catalog, a decision's optional authority, which ci_for_sdlc does not send). 0.44.0 adds the optional
+// `organization` of the envelope (below); 0.44.1 only rewords model-connection `auth`.
+describe.each(['0.27.0', '0.32.0', '0.34.0', '0.44.1'])('pdi contract %s: events sent and received stay valid', (version) => {
   const C = `PDI-C${version.split('.')[1]}`;
   const dir = new URL(`./fixtures/pdi-contract/${version}/`, import.meta.url);
   const read = (name: string) => JSON.parse(readFileSync(new URL(name, dir), 'utf8'));
@@ -533,5 +534,50 @@ describe.each(['0.27.0', '0.32.0', '0.34.0'])('pdi contract %s: events sent and 
 
   it(`${C}-06: gate.decided from pdi ${version} is read as before`, () => {
     expect(parseGateDecided(read('event-gate.decided.json'))).toMatchObject({ change: 'CHG-12', gate: 'B1', outcome: 'approved' });
+  });
+});
+
+// Step 9 of docs/plan-wielodostepnosc.md (di-contract 0.44.0, pinned at 0.44.1): an event of an organization other
+// than pdi's default one carries the suite alias in the signed envelope, stamped with a version that has the field.
+// The default organization sends no field, so an older receiver (0.34.0, `additionalProperties: false`) still takes it.
+describe('pdi event of an organization (0.44.1)', () => {
+  const read = (version: string, name: string) => JSON.parse(readFileSync(new URL(`./fixtures/pdi-contract/${version}/${name}`, import.meta.url), 'utf8'));
+  const compile = (version: string) => new Ajv2020({ allErrors: true, strict: false }).compile(read(version, 'event.schema.json'));
+  const v44 = compile('0.44.1');
+  const v34 = compile('0.34.0');
+  const AT = '2026-12-24T12:00:00.000Z';
+  const change = { change: 'CHG-12', readiness: 'not_ready' as const, openQuestions: 1, items: ['PAY-1'] };
+  const events = (): PdiEvent[] => [
+    readinessEvents([change], {}, AT).events[0]!,
+    gateRequestedEvent({ change, stories: [], requestedBy: 'Ann', publicUrl: 'https://ci.example.com/' }, AT),
+    decisionRecordedEvent({ outcome: 'accepted', proposalId: 'ans:1a2b3c4d', itemKey: 'CHK-202', findingId: 'ERR-003:CHK-202', question: 'Q?', quote: 'q', source: { title: 'Payments', url: 'https://wiki.example.com/pages/1004' }, answer: 'A', decidedBy: 'Ann', change: 'CHG-12', publicUrl: 'https://ci.example.com/' }, AT),
+  ];
+
+  it('PDI-ORG-01: the alias goes in the envelope with a contract version that has it; the schema takes it', () => {
+    expect(PDI_ORGANIZATION_CONTRACT_VERSION).toBe('0.44.0');
+    for (const e of events()) {
+      const o = withOrganization(e, 'beta');
+      expect(o).toMatchObject({ id: e.id, type: e.type, payload: e.payload, organization: 'beta', contract_version: '0.44.0' });
+      expect(v44(o), JSON.stringify(v44.errors)).toBe(true);
+      expect(v34(o)).toBe(false);
+      expect(e).not.toHaveProperty('organization');
+    }
+  });
+
+  it('PDI-ORG-02: without an alias the event stays as today (valid for a receiver that pinned 0.34.0)', () => {
+    for (const e of events()) {
+      expect(withOrganization(e, undefined)).toEqual(e);
+      expect(v34(e)).toBe(true);
+    }
+  });
+
+  it('PDI-ORG-03: a newer version stays; an alias outside the contract pattern is refused', () => {
+    const e = { ...events()[0]!, contract_version: '0.50.2' };
+    expect(withOrganization(e, 'beta').contract_version).toBe('0.50.2');
+    expect(() => withOrganization(e, 'Beta Org')).toThrow();
+  });
+
+  it('PDI-ORG-04: gate.decided from pdi with an organization is still read', () => {
+    expect(parseGateDecided({ ...read('0.44.1', 'event-gate.decided.json'), organization: 'beta' })).toMatchObject({ change: 'CHG-12', outcome: 'approved' });
   });
 });

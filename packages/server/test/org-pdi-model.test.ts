@@ -176,12 +176,15 @@ describe('changes and the pdi queue of each organization', () => {
     expect((await send(session, 'POST', `${base}/analyze`)).statusCode).toBe(200);
   };
 
-  it('OP-07: the same CHG-1 in two organizations is two changes; the other one does not see pdi before step 9', async () => {
+  it('OP-07: the same CHG-1 in two organizations is two changes; each one sees only its own (step 9)', async () => {
     const { ada, bea, workspace } = await secondOrg('beta');
     await labelled(ada, 'default');
     await labelled(bea, workspace);
     const changes = (await get(ada, '/api/changes')).json() as { changes: { change: string; items: unknown[] }[] };
     expect(changes.changes.map((c) => [c.change, c.items.length])).toEqual([['CHG-1', 1]]);
-    for (const url of ['/api/changes', '/api/pdi', '/api/suite/decisions']) expect((await get(bea, url)).statusCode, url).toBe(404);
+    const theirs = (await get(bea, '/api/changes')).json() as { changes: { change: string; items: unknown[] }[] };
+    expect(theirs.changes.map((c) => [c.change, c.items.length])).toEqual([['CHG-1', 1]]);
+    expect((await get(bea, '/api/pdi')).statusCode).toBe(200);
+    expect((await get(bea, '/api/suite/decisions')).statusCode).toBe(404);
   });
 });

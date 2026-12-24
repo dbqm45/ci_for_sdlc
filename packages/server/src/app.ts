@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import fastifyStatic from '@fastify/static';
 import fastifySwagger from '@fastify/swagger';
 import { existsSync } from 'node:fs';
-import { APPROVE_GATE, RULES, isGatewayModel, type AiEffort, changeKeyOf, changeReadiness, mergeChangeReadiness, parseGateDecided, workspacePath, type AnalysisResult, type ChangeReadiness } from '@ci/core';
+import { APPROVE_GATE, RULES, isGatewayModel, type AiEffort, changeKeyOf, changeReadiness, mergeChangeReadiness, parseGateDecided, PDI_ORGANIZATION, workspacePath, type AnalysisResult, type ChangeReadiness } from '@ci/core';
 import { Access } from './access.js';
 import { Accounts, orgMark, SESSION_COOKIE, LOGIN_COOKIE, type InvitedRole, type Org } from './accounts.js';
 import { ROLES, type Role } from './roles.js';
@@ -114,7 +114,7 @@ interface ChangePart {
  * The server. `engine` and `store` are those of the `default` workspace (F5, docs/WORKSPACES-F5-PLAN.md); the others
  * are in `workspaces`.
  */
-export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance; storage: Storage; engine: Engine; store: Store; pdi: PdiLink; workspaces: Workspaces; accounts: Accounts; betaJob: (now?: number) => Promise<void>; usage: Usage; alerts: Alerts; settle: () => Promise<void> }> {
+export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance; storage: Storage; engine: Engine; store: Store; pdi: PdiLink; deliverPdi: () => Promise<void>; workspaces: Workspaces; accounts: Accounts; betaJob: (now?: number) => Promise<void>; usage: Usage; alerts: Alerts; settle: () => Promise<void> }> {
   const authMode = opts.authMode ?? process.env.CI_AUTH_MODE ?? 'token';
   if (authMode !== 'token' && authMode !== 'accounts') throw new Error(`CI_AUTH_MODE must be "token" or "accounts", not "${authMode}".`);
   const connect = opts.connect ?? connectConfigFromEnv();
@@ -139,11 +139,39 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     for (const [k, v] of Object.entries(headers)) if (!reply.hasHeader(k)) reply.header(k, v);
   });
   let pdi!: PdiLink;
+  /**
+   * Step 9 of docs/plan-wielodostepnosc.md: the pdi link of each organization. The first organization (every workspace
+   * in token mode) has `pdi`; another organization of the suite has its own, which sends its events with its alias in
+   * `organization` and keeps its queue and state in the store of its first workspace. An organization without a suite
+   * alias, or without a workspace, has none.
+   */
+  const orgLinks = new Map<string, PdiLink>();
+  const pdiOf = (orgId: string | undefined): PdiLink | undefined => {
+    if (!accounts.enabled || orgId === accounts.homeOrgId) return pdi;
+    const alias = orgId ? accounts.org(orgId)?.suite : undefined;
+    const store = access.workspacesOf(orgId)[0]?.store;
+    if (!orgId || !alias || !store) return undefined;
+    const known = orgLinks.get(orgId);
+    if (known && known.store === store && known.organization === alias) return known;
+    const link = new PdiLink(store, { ...pdiOptions, organization: alias });
+    link.storeOf = (id) => workspaces.get(id)?.store;
+    link.isForeign = async (id) => (await orgOfWorkspace(id)) !== orgId;
+    orgLinks.set(orgId, link);
+    return link;
+  };
+  /** Every pdi link there is: the first organization's and those of the other organizations of the suite. */
+  const allPdiLinks = (): PdiLink[] => [pdi, ...(accounts.enabled ? accounts.allOrgs().filter((o) => o.id !== accounts.homeOrgId).flatMap((o) => pdiOf(o.id) ?? []) : [])];
+  const deliverPdi = () => Promise.all(allPdiLinks().map((l) => l.deliver())).then(() => undefined);
+  /** The organization of a workspace, also of one that was deleted (its entries may still be queued). */
+  const orgOfWorkspace = async (id: string) => {
+    const w = workspaces.get(id);
+    return w ? access.organizationOf(w) : ((await workspaces.deleted()).filter((d) => d.id === id).at(-1)?.orgId ?? accounts.homeOrgId);
+  };
 
-  /** The pdi changes with the stories of every workspace (F5): each workspace is analysed first. */
-  const changeParts = async (): Promise<ChangePart[]> =>
+  /** The pdi changes with the stories of every workspace of an organization (F5; the first one by default): each workspace is analysed first. */
+  const changeParts = async (orgId?: string): Promise<ChangePart[]> =>
     Promise.all(
-      access.firstWorkspaces().map(async (w) => {
+      (orgId === undefined || !accounts.enabled || orgId === accounts.homeOrgId ? access.firstWorkspaces() : access.workspacesOf(orgId)).map(async (w) => {
         const result = await ensure(w.engine);
         const prefix = (await w.store.settings()).integrations.jira.changeLabelPrefix || undefined;
         return { w, result, changes: changeReadiness(result.items, w.engine.state.context?.requirements ?? [], prefix) };
@@ -196,20 +224,22 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     w.engine.suiteModel = (effort) => modelChoiceOf(w, effort);
     /** A2b: decided A2a steps go to pdi's registry as decision.recorded, with the item's CHG from its `change:` label. */
     w.sink = async (steps) => {
-      if (!pdi.enabled || !access.isFirst(w)) return;
+      const link = pdiOf(access.organizationOf(w));
+      if (!link?.enabled) return;
       const prefix = (await w.store.settings()).integrations.jira.changeLabelPrefix || undefined;
       const requirements = w.engine.state.context?.requirements ?? (await w.store.demoContext())?.requirements ?? [];
-      await pdi.enqueueDecisions(steps, (key) => changeKeyOf(requirements.find((r) => r.key === key)?.labels ?? [], prefix), w.id === DEFAULT_WORKSPACE ? undefined : w.id);
-      void pdi.deliver().catch((e) => app.log.error(e));
+      await link.enqueueDecisions(steps, (key) => changeKeyOf(requirements.find((r) => r.key === key)?.labels ?? [], prefix), w.id === DEFAULT_WORKSPACE ? undefined : w.id);
+      void link.deliver().catch((e) => app.log.error(e));
     };
     w.engine.autoCloseSink = w.sink;
     /** D5: a person's decisions and their withdrawal go to pdi's registry too, with the item's CHG. */
     w.decisionSink = async (d) => {
-      if (!pdi.enabled || !access.isFirst(w)) return;
+      const link = pdiOf(access.organizationOf(w));
+      if (!link?.enabled) return;
       const prefix = (await w.store.settings()).integrations.jira.changeLabelPrefix || undefined;
       const requirements = w.engine.state.context?.requirements ?? (await w.store.demoContext())?.requirements ?? [];
-      await pdi.enqueueHumanDecision(d, changeKeyOf(requirements.find((r) => r.key === d.itemKey)?.labels ?? [], prefix), w.id === DEFAULT_WORKSPACE ? undefined : w.id);
-      void pdi.deliver().catch((e) => app.log.error(e));
+      await link.enqueueHumanDecision(d, changeKeyOf(requirements.find((r) => r.key === d.itemKey)?.labels ?? [], prefix), w.id === DEFAULT_WORKSPACE ? undefined : w.id);
+      void link.deliver().catch((e) => app.log.error(e));
     };
     // After every analysis: readiness of the labelled changes across all workspaces to pdi, then whatever is due (F4).
     w.engine.on('analysis', () => {
@@ -217,9 +247,11 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       if (work) void usage.watch(work).catch((e) => app.log.warn({ err: String(e) }, 'usage after analysis failed'));
     });
     w.engine.on('analysis', () => {
-      if (!pdi.enabled || !w.engine.state.result) return;
-      pdi.schedule(async () => pdi.enqueue(mergeChangeReadiness((await changeParts()).map((p) => p.changes))));
-      void pdi.deliver().catch((e) => app.log.error(e));
+      const orgId = access.organizationOf(w);
+      const link = pdiOf(orgId);
+      if (!link?.enabled || !w.engine.state.result) return;
+      link.schedule(async () => link.enqueue(mergeChangeReadiness((await changeParts(orgId)).map((p) => p.changes))));
+      void link.deliver().catch((e) => app.log.error(e));
     });
     if (pdi) await w.engine.reschedule();
   });
@@ -227,15 +259,11 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   if (workspaces.moved.spaces) app.log.info(workspaces.moved, 'workspaces moved to their organizations in the database');
   const main = workspaces.default;
   // pdi's queue and state live with `default`; the hooks above read the link only once something happens.
-  pdi = new PdiLink(main.store, { publicUrl: connect.publicUrl, ...opts.pdi });
+  const pdiOptions: PdiOptions = { publicUrl: connect.publicUrl, ...opts.pdi, organization: undefined };
+  pdi = new PdiLink(main.store, pdiOptions);
   const suite = new SuiteDecisions(main.store, opts.suiteDecisions);
   pdi.storeOf = (id) => workspaces.get(id)?.store;
-  pdi.isForeign = async (id) => {
-    if (!accounts.enabled) return false;
-    const w = workspaces.get(id);
-    const orgId = w ? access.organizationOf(w) : ((await workspaces.deleted()).filter((d) => d.id === id).at(-1)?.orgId ?? accounts.homeOrgId);
-    return orgId !== accounts.homeOrgId;
-  };
+  pdi.isForeign = async (id) => accounts.enabled && (await orgOfWorkspace(id)) !== accounts.homeOrgId;
 
   const suiteCfg = opts.suite ?? suiteLoginConfig();
   if (suiteCfg) checkIssuer(suiteCfg.issuer);
@@ -391,6 +419,13 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   const requirePdiVisible = (req: FastifyRequest) => {
     if (!access.inFirst(req)) throw httpError(404, `No API route ${req.method} ${req.url.split('?')[0]}`);
   };
+  /** The pdi link of the request's organization (step 9); an organization without one does not see pdi. */
+  const pdiFor = (req: FastifyRequest): { link: PdiLink; orgId: string | undefined } => {
+    const orgId = access.organization(req);
+    const link = pdiOf(orgId);
+    if (!link) throw httpError(404, `No API route ${req.method} ${req.url.split('?')[0]}`);
+    return { link, orgId };
+  };
 
   /** Records a usage event of a workspace whose organization takes part in the beta and measures (T8). */
   const track = <E extends UsageEventName>(w: Workspace, event: E, props: Parameters<Usage['track']>[2] & object, userId?: string, at?: string) => {
@@ -520,11 +555,12 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       throw httpError(403, `Fill in the entry survey first: it takes about ${SURVEYS.entry.minutes} minutes and gives the beta its starting point.`);
   });
 
-  const pdiTimer = pdi.enabled ? setInterval(() => void pdi.deliver().catch(() => undefined), 60_000) : undefined;
+  // Every link has the same receiver and secret: with the first one's enabled, the others' are too.
+  const pdiTimer = pdi.enabled ? setInterval(() => void deliverPdi().catch(() => undefined), 60_000) : undefined;
   pdiTimer?.unref();
   app.addHook('onClose', async () => {
     if (pdiTimer) clearInterval(pdiTimer);
-    await pdi.deliver().catch(() => undefined);
+    await deliverPdi().catch(() => undefined);
   });
 
   app.get('/api/openapi.json', { schema: { hide: true } }, async () => app.swagger());
@@ -1440,7 +1476,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   );
 
   // ------------------------------------------------------------------ pdi (F4, docs/PDI-F4-PLAN.md), across workspaces
-  app.get('/api/pdi', async (req) => (requirePdiVisible(req), pdi.status()));
+  app.get('/api/pdi', async (req) => pdiFor(req).link.status());
 
   /** D9 (docs/PDI-D9-PLAN.md): decisions taken elsewhere in the suite, from the copy of pdi's index. */
   app.get<{ Querystring: { change?: string; q?: string } }>('/api/suite-decisions', { schema: { summary: 'Suite decisions of a change or matching words', querystring: suiteDecisionsQuery, response: errors(404, 422) } }, async (req) => {
@@ -1456,12 +1492,12 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
 
   /** The pdi changes (stories labelled `change:CHG-n`) of all workspaces with their readiness and the last request for approval. */
   app.get('/api/changes', async (req) => {
-    requirePdiVisible(req);
-    const [parts, state] = await Promise.all([changeParts(), main.store.pdiState()]);
+    const { link, orgId } = pdiFor(req);
+    const [parts, state] = await Promise.all([changeParts(orgId), link.store.pdiState()]);
     /** Where each story of a change is: the workspace whose part of the change lists it. */
     const workspacesOf = (change: string) => Object.fromEntries(parts.flatMap((p) => (p.changes.find((c) => c.change === change)?.items ?? []).map((k) => [k, p.w.id])));
     return {
-      pdi: pdi.enabled,
+      pdi: link.enabled,
       changes: mergeChangeReadiness(parts.map((p) => p.changes)).map((c) => ({ ...c, workspaces: workspacesOf(c.change), ...(state.requested?.[c.change] && { requested: state.requested[c.change] }) })),
     };
   });
@@ -1471,18 +1507,18 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     '/api/changes/:change/request-approval',
     { schema: { summary: 'Ask pdi to decide the approval of a change that is not ready', params: changeParams, body: approvalRequestBody, response: errors(404, 409, 422), ...MUTATION } },
     async (req) => {
-      requirePdiVisible(req);
-      if (!pdi.enabled) throw httpError(409, 'The pdi link is not configured (PDI_EVENTS_URL and PDI_SIGNING_SECRET).');
-      const parts = await changeParts();
+      const { link, orgId } = pdiFor(req);
+      if (!link.enabled) throw httpError(409, 'The pdi link is not configured (PDI_EVENTS_URL and PDI_SIGNING_SECRET).');
+      const parts = await changeParts(orgId);
       const change = mergeChangeReadiness(parts.map((p) => p.changes)).find((c) => c.change === req.params.change);
       if (!change) throw httpError(404, `No stories labelled with change ${req.params.change}`);
       if (change.readiness === 'ready') throw httpError(409, `${change.change} is ready: pdi already has it as "Approve for implementation".`);
       const by = who(req, req.body);
       const stories = parts.flatMap((p) => p.changes.filter((c) => c.change === change.change).flatMap((c) => c.items.map((k) => p.result.items.find((i) => i.key === k)!).filter(Boolean)));
       const first = parts.find((p) => p.changes.some((c) => c.change === change.change));
-      const event = await pdi.requestApproval({ change, stories, requestedBy: by.actor, note: req.body?.note, workspace: first?.w.id });
-      await main.store.audit({ at: event.occurred_at, kind: 'pdi', ...by, summary: `Asked pdi to approve ${change.change} for implementation (${change.readiness})` });
-      void pdi.deliver().catch((e) => app.log.error(e));
+      const event = await link.requestApproval({ change, stories, requestedBy: by.actor, note: req.body?.note, workspace: first?.w.id });
+      await access.auditOf(orgId).audit({ at: event.occurred_at, kind: 'pdi', ...by, summary: `Asked pdi to approve ${change.change} for implementation (${change.readiness})` });
+      void link.deliver().catch((e) => app.log.error(e));
       return { event };
     },
   );
@@ -1491,6 +1527,18 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
    * gate.decided from pdi. Outside the admin-token guard like the other webhooks, but signed: the raw body is needed
    * for the HMAC, so this route parses JSON itself. Without PDI_SIGNING_SECRET the route does not exist (404).
    */
+  /** The organization a signed event from pdi is for, with its link; undefined for one this receiver does not take. */
+  const receiverOf = (parsed: unknown): { link: PdiLink; orgId: string | undefined } | undefined => {
+    const home = { link: pdi, orgId: accounts.enabled ? accounts.homeOrgId : undefined };
+    if (!parsed || typeof parsed !== 'object' || !('organization' in parsed)) return home;
+    const alias = (parsed as { organization: unknown }).organization;
+    if (typeof alias !== 'string' || !PDI_ORGANIZATION.test(alias)) return undefined;
+    if (!accounts.enabled) return alias === suiteCfg?.organization ? home : undefined;
+    const org = accounts.allOrgs().find((o) => o.suite === alias);
+    if (!org) return undefined;
+    const link = pdiOf(org.id);
+    return link && { link, orgId: org.id };
+  };
   await app.register(async (scope) => {
     scope.addContentTypeParser('application/json', { parseAs: 'string', bodyLimit: 64 * 1024 }, (_req, body, done) => done(null, body));
     scope.post('/api/webhooks/pdi', { schema: { hide: true } }, async (req, reply) => {
@@ -1505,19 +1553,26 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       } catch {
         throw httpError(400, 'The body is not valid JSON');
       }
+      // Step 9 (pdi contract 0.44.0): the signed `organization` names whose change it is; without it, the first
+      // organization's. One that is not an organization of the suite here, or has no pdi link, gets the same 403 with
+      // nothing stored, and the answer names no organization.
+      const target = receiverOf(parsed);
+      if (!target) throw httpError(403, 'This receiver does not take events of that organization.');
+      const { link, orgId } = target;
       const event = parseGateDecided(parsed);
       if (typeof event === 'string') throw httpError(400, event);
       if (header('x-pdi-event') !== 'gate.decided') throw httpError(400, 'X-PDI-Event does not match the event type');
-      if (!(await pdi.firstTime(event.id))) return { duplicate: true, approved: [], skipped: [] };
+      if (!(await link.firstTime(event.id))) return { duplicate: true, approved: [], skipped: [] };
       const at = pdi.now().toISOString();
+      const auditStore = orgId === undefined || orgId === accounts.homeOrgId ? main.store : access.auditOf(orgId);
       if (event.gate !== APPROVE_GATE || event.outcome !== 'approved') {
-        await main.store.audit({ at, kind: 'pdi', actor: 'pdi', via: 'pdi_signature', summary: `pdi decision ${event.decision} on ${event.change}: ${event.gate} ${event.outcome} (nothing to approve here)` });
+        await auditStore.audit({ at, kind: 'pdi', actor: 'pdi', via: 'pdi_signature', summary: `pdi decision ${event.decision} on ${event.change}: ${event.gate} ${event.outcome} (nothing to approve here)` });
         return { recorded: true, approved: [], skipped: [] };
       }
       const approved: string[] = [];
       const skipped: { key: string; reason: string }[] = [];
       // The change's stories in every workspace (F5); each approval is recorded where the story is.
-      for (const { w, result, changes } of await changeParts()) {
+      for (const { w, result, changes } of await changeParts(orgId)) {
         const mine: string[] = [];
         for (const key of changes.find((c) => c.change === event.change)?.items ?? []) {
           const item = result.items.find((i) => i.key === key)!;
@@ -1530,10 +1585,10 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
           mine.push(key);
         }
         approved.push(...mine);
-        if (w !== main && mine.length) await w.store.audit({ at, kind: 'pdi', actor: 'pdi', via: 'pdi_signature', summary: `pdi decision ${event.decision}: ${event.change} approved for implementation — approved ${mine.join(', ')}` });
+        if (w.store !== auditStore && mine.length) await w.store.audit({ at, kind: 'pdi', actor: 'pdi', via: 'pdi_signature', summary: `pdi decision ${event.decision}: ${event.change} approved for implementation — approved ${mine.join(', ')}` });
         if (mine.length) await w.engine.analyze(`approval of ${event.change} from pdi (${event.decision})`);
       }
-      await main.store.audit({ at, kind: 'pdi', actor: 'pdi', via: 'pdi_signature', summary: `pdi decision ${event.decision}: ${event.change} approved for implementation — approved ${approved.join(', ') || 'none'}${skipped.length ? `, skipped ${skipped.map((s) => s.key).join(', ')}` : ''}` });
+      await auditStore.audit({ at, kind: 'pdi', actor: 'pdi', via: 'pdi_signature', summary: `pdi decision ${event.decision}: ${event.change} approved for implementation — approved ${approved.join(', ') || 'none'}${skipped.length ? `, skipped ${skipped.map((s) => s.key).join(', ')}` : ''}` });
       return { approved, skipped };
     });
   });
@@ -1778,9 +1833,9 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   if (pool)
     app.addHook('onClose', async () => {
       for (const w of workspaces.all()) w.engine.stop();
-      await pdi.deliver().catch(() => undefined);
+      await deliverPdi().catch(() => undefined);
       await usage.idle().catch(() => undefined);
       await pool.end();
     });
-  return { app, storage, engine: main.engine, store: main.store, pdi, workspaces, accounts, betaJob, usage, alerts, settle: () => settle() };
+  return { app, storage, engine: main.engine, store: main.store, pdi, deliverPdi, workspaces, accounts, betaJob, usage, alerts, settle: () => settle() };
 }
