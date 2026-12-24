@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { AUTO_CLOSE_DECISION_TYPE, acceptanceStats, parseAcceptanceCriteria, activeDecisions, checkTask, type CheckTaskOptions, type IssueType, autoCloseDecision, DEMO_SCENARIOS, DEFAULT_MODELS, clearFigmaCache, errorMessage, impactAnalysis, recordDecision, withdrawDecision, type ActiveDecision, type HumanQuestion, type AnalysisResult, type DecisionEffect, type NewDecision, type WithdrawnDecision } from '@ci/core';
+import { AUTO_CLOSE_DECISION_TYPE, acceptanceStats, parseAcceptanceCriteria, activeDecisions, checkTask, type CheckTaskOptions, type IssueType, autoCloseDecision, DEMO_SCENARIOS, DEFAULT_MODELS, clearFigmaCache, clearFigmaCacheOfToken, errorMessage, impactAnalysis, recordDecision, withdrawDecision, type ActiveDecision, type HumanQuestion, type AnalysisResult, type DecisionEffect, type NewDecision, type WithdrawnDecision } from '@ci/core';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Access } from './access.js';
-import { ConnectError, stateCookie, type ConnectConfig } from './connections.js';
+import { ConnectError, figmaStatus, removeFigmaToken, saveFigmaToken, stateCookie, type ConnectConfig } from './connections.js';
 import { proposalEvent, recordAutoClose } from './auto-close.js';
 import { BUDGET_PREFIX, effectiveAi } from './ai-budget.js';
 import { withRepoDecisions, type Engine } from './engine.js';
@@ -10,7 +10,7 @@ import { actorOf, httpError } from './http.js';
 import { addQuestion, decideWording, mayDecideWording, suggestWording, type WordingAction } from './questions.js';
 import { changeQuestionGroup, type GroupAction } from './question-groups.js';
 import { setMeToo } from './me-too.js';
-import { MUTATION, READ_POST, answerActionBody, checkBody, answerParams, approveBody, atlassianSiteBody, decisionBody, errors, humanQuestionBody, humanQuestionParams, idParams, meTooBody, meTooParams, questionGroupBody, questionGroupParams, impactQuery, itemKeyParams, settingsBody, withdrawBody, wordingActionBody } from './schemas.js';
+import { MUTATION, READ_POST, answerActionBody, checkBody, answerParams, approveBody, atlassianSiteBody, decisionBody, figmaTokenBody, errors, humanQuestionBody, humanQuestionParams, idParams, meTooBody, meTooParams, questionGroupBody, questionGroupParams, impactQuery, itemKeyParams, settingsBody, withdrawBody, wordingActionBody } from './schemas.js';
 import { deepMerge, type AuditEntry, type Settings } from './store.js';
 import type { Workspace } from './workspaces.js';
 
@@ -506,23 +506,29 @@ export async function workspaceRoutes(app: FastifyInstance, { of, access, connec
   app.get('/settings', async (req, reply) => {
     const { store, atlassian, engine, id } = of(req);
     const s = await store.settings();
+    const shared = engine.sharedSecrets();
     reply.header('etag', etagOf(s));
     return {
       settings: s,
       secrets: {
-        JIRA_API_TOKEN: !!process.env.JIRA_API_TOKEN,
-        CONFLUENCE_API_TOKEN: !!(process.env.CONFLUENCE_API_TOKEN ?? process.env.JIRA_API_TOKEN),
-        FIGMA_TOKEN: !!process.env.FIGMA_TOKEN,
-        ANTHROPIC_API_KEY: !!process.env.ANTHROPIC_API_KEY,
-        OPENAI_API_KEY: !!process.env.OPENAI_API_KEY,
-        AZURE_OPENAI_API_KEY: !!process.env.AZURE_OPENAI_API_KEY,
-        CUSTOM_AI_API_KEY: !!process.env.CUSTOM_AI_API_KEY,
-        AWS_CREDENTIALS: awsCredentialsConfigured(),
+        // The server's shared tokens and keys serve only the default organization (decision 7): another one is not
+        // told whether they are set.
+        ...(shared && {
+          JIRA_API_TOKEN: !!process.env.JIRA_API_TOKEN,
+          CONFLUENCE_API_TOKEN: !!(process.env.CONFLUENCE_API_TOKEN ?? process.env.JIRA_API_TOKEN),
+          FIGMA_TOKEN: !!process.env.FIGMA_TOKEN,
+          ANTHROPIC_API_KEY: !!process.env.ANTHROPIC_API_KEY,
+          OPENAI_API_KEY: !!process.env.OPENAI_API_KEY,
+          AZURE_OPENAI_API_KEY: !!process.env.AZURE_OPENAI_API_KEY,
+          CUSTOM_AI_API_KEY: !!process.env.CUSTOM_AI_API_KEY,
+          AWS_CREDENTIALS: awsCredentialsConfigured(),
+        }),
         CI_ENCRYPTION_KEY: !!process.env.CI_ENCRYPTION_KEY,
         ATLASSIAN_CLIENT_ID: !!connect.atlassian.clientId,
         ATLASSIAN_CLIENT_SECRET: !!connect.atlassian.clientSecret,
       },
       connectMode: connect.mode,
+      sharedSecrets: shared,
       defaultModels: DEFAULT_MODELS,
       ...aiPlatformView(engine),
       ...webhookUrls(req, id),
@@ -596,8 +602,29 @@ export async function workspaceRoutes(app: FastifyInstance, { of, access, connec
     throw e;
   };
   app.get('/connections', async (req) => {
-    const { atlassian } = of(req);
-    return { mode: connect.mode, atlassian: await atlassian.status() };
+    const { store, atlassian } = of(req);
+    return { mode: connect.mode, atlassian: await atlassian.status(), figma: await figmaStatus(store) };
+  });
+
+  // The workspace's own Figma token: an Admin enters it; the API only ever says whether there is one.
+  app.put<{ Body: { token: string } }>('/connections/figma', { schema: { summary: "Set this workspace's own Figma token (stored encrypted, never returned)", body: figmaTokenBody, response: errors(400, 409, 422), ...MUTATION } }, async (req) => {
+    const { store } = of(req);
+    try {
+      const previous = await saveFigmaToken(store, req.body.token.trim(), who(req).actor);
+      if (previous) clearFigmaCacheOfToken(previous);
+      await store.audit({ at: new Date().toISOString(), kind: 'connection', ...who(req), summary: previous ? 'Figma token replaced' : 'Figma token set' });
+      return figmaStatus(store);
+    } catch (e) {
+      return connectFailed(e);
+    }
+  });
+
+  app.delete('/connections/figma', { schema: { summary: "Remove this workspace's own Figma token", response: errors(409), ...MUTATION } }, async (req) => {
+    const { store } = of(req);
+    const previous = await removeFigmaToken(store).catch(connectFailed);
+    if (previous) clearFigmaCacheOfToken(previous);
+    await store.audit({ at: new Date().toISOString(), kind: 'connection', ...who(req), summary: 'Figma token removed' });
+    return figmaStatus(store);
   });
 
   app.post('/connections/atlassian/start', { schema: { summary: 'Start connecting Atlassian (Jira and Confluence); returns the consent URL to open', response: errors(409, 422), ...MUTATION } }, async (req, reply) => {

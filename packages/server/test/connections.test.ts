@@ -250,6 +250,24 @@ describe('Access tokens', () => {
   });
 });
 
+describe("A workspace's own Figma token", () => {
+  it('CN-16: is stored encrypted, reported only as set, removable, and refused without the encryption key', async () => {
+    const { app } = await buildApp({ dataDir: dir, connect: { ...oauthCfg, mode: 'token' } });
+    const token = 'dummy-figma-token-of-this-workspace';
+    expect((await app.inject({ method: 'PUT', url: '/api/connections/figma', payload: { token: 'short' } })).statusCode).toBe(400);
+    const set = await app.inject({ method: 'PUT', url: '/api/connections/figma', payload: { token } });
+    expect(set.statusCode).toBe(200);
+    expect(set.json()).toMatchObject({ configured: true });
+    expect(set.body).not.toContain(token);
+    expect((await app.inject({ method: 'GET', url: '/api/connections' })).json().figma).toMatchObject({ configured: true });
+    expect(readFileSync(join(dir, 'connections.json'), 'utf8')).not.toContain(token);
+    expect((await app.inject({ method: 'DELETE', url: '/api/connections/figma' })).json()).toEqual({ configured: false });
+    delete process.env.CI_ENCRYPTION_KEY;
+    expect((await app.inject({ method: 'PUT', url: '/api/connections/figma', payload: { token } })).statusCode).toBe(409);
+    await app.close();
+  });
+});
+
 describe('cookieValue', () => {
   it('CN-15: reads one cookie among others', () => {
     expect(cookieValue('a=1; ci_oauth_atlassian=xyz; b=2', 'ci_oauth_atlassian')).toBe('xyz');

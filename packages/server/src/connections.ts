@@ -319,3 +319,65 @@ export function stateCookie(value: string, publicUrl: string, maxAgeSeconds = ST
   const secure = publicUrl.startsWith('https://') ? '; Secure' : '';
   return `${STATE_COOKIE}=${value}; Path=${CALLBACK_PATH}; Max-Age=${maxAgeSeconds}; HttpOnly; SameSite=Lax${secure}`;
 }
+
+/**
+ * The workspace's own Figma token (step 4 of docs/plan-wielodostepnosc.md): an Admin enters it, it is kept encrypted
+ * with the Atlassian connection in connections.json, and the API only ever says whether there is one. Without
+ * CI_ENCRYPTION_KEY there is none: the file cannot be read or written.
+ */
+interface StoredFigma {
+  token: string;
+  savedAt: string;
+  savedBy: string;
+}
+
+export interface FigmaStatus {
+  configured: boolean;
+  savedAt?: string;
+  savedBy?: string;
+}
+
+/** A Figma personal access token: printable, no whitespace, a sane length. */
+export const FIGMA_TOKEN_PATTERN = /^[\x21-\x7e]{20,200}$/;
+
+function toFigma(v: unknown): StoredFigma | undefined {
+  if (!isRecord(v) || !text(v.token)) return undefined;
+  return { token: v.token as string, savedAt: text(v.savedAt) ?? '', savedBy: text(v.savedBy) ?? '' };
+}
+
+export async function storedFigmaToken(store: Store): Promise<string | undefined> {
+  if (!process.env.CI_ENCRYPTION_KEY) return undefined;
+  return toFigma((await store.connections()).figma)?.token;
+}
+
+export async function figmaStatus(store: Store): Promise<FigmaStatus> {
+  const s = process.env.CI_ENCRYPTION_KEY ? toFigma((await store.connections()).figma) : undefined;
+  return s ? { configured: true, savedAt: s.savedAt, savedBy: s.savedBy } : { configured: false };
+}
+
+const needsKey = () => {
+  if (!process.env.CI_ENCRYPTION_KEY) throw new ConnectError('config', 'Set CI_ENCRYPTION_KEY on the server first: the token is stored encrypted with it.');
+};
+
+/** Saves (or replaces) the workspace's Figma token; returns the token it replaced, if any, so its cached responses go. */
+export async function saveFigmaToken(store: Store, token: string, actor: string): Promise<string | undefined> {
+  needsKey();
+  if (!FIGMA_TOKEN_PATTERN.test(token)) throw new ConnectError('token', 'This does not look like a Figma token.');
+  let previous: string | undefined;
+  await store.updateConnections((all) => {
+    previous = toFigma(all.figma)?.token;
+    all.figma = { token, savedAt: new Date().toISOString(), savedBy: actor } satisfies StoredFigma;
+  });
+  return previous;
+}
+
+/** Removes the workspace's Figma token; returns it, if there was one, so its cached responses go. */
+export async function removeFigmaToken(store: Store): Promise<string | undefined> {
+  needsKey();
+  let previous: string | undefined;
+  await store.updateConnections((all) => {
+    previous = toFigma(all.figma)?.token;
+    delete all.figma;
+  });
+  return previous;
+}

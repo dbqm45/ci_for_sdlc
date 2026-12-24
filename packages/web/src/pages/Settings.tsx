@@ -1,7 +1,7 @@
 import type { AiEffort, AiProviderKind, ClaimPackId, Settings as SettingsData } from '@ci/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../App';
-import { api, currentUser, errMsg, setCurrentUser, type AiPlatformInfo, type AtlassianStatus } from '../api';
+import { api, currentUser, errMsg, setCurrentUser, type AiPlatformInfo, type AtlassianStatus, type FigmaStatus } from '../api';
 import { Card, SeverityBadge, SourceLogo, Spinner, StatusIcon } from '../components/ui';
 import { parseFigmaFileKey } from '../components/figmaFileKey';
 import { SparkleIcon, SyncIcon } from '../components/icons';
@@ -38,12 +38,15 @@ export function Settings() {
   const [test, setTest] = useState<Record<string, string>>();
   const [user, setUser] = useState(currentUser());
   const [atlassian, setAtlassian] = useState<AtlassianStatus>();
+  const [figma, setFigma] = useState<FigmaStatus>();
 
   const load = async () => {
     const d = await api.settings();
     setData(d);
     setS(structuredClone(d.settings));
-    if (d.connectMode === 'oauth') setAtlassian((await api.connections()).atlassian);
+    const c = await api.connections();
+    if (d.connectMode === 'oauth') setAtlassian(c.atlassian);
+    setFigma(c.figma);
   };
   useEffect(() => {
     void load();
@@ -94,11 +97,19 @@ export function Settings() {
       setSaving(false);
     }
   };
-  const secret = (name: string) => (
-    <span className={`badge ${data.secrets[name] ? 'ok' : 'warn'}`} title="Secrets are read from server environment variables and never stored by the app">
-      {name} {data.secrets[name] ? 'configured' : 'missing'}
-    </span>
-  );
+  /** The server's shared tokens and keys serve only the default organization; another one is not told about them. */
+  const shared = data.sharedSecrets !== false;
+  const secret = (name: string) =>
+    name in data.secrets ? (
+      <span className={`badge ${data.secrets[name] ? 'ok' : 'warn'}`} title="Secrets are read from server environment variables and never stored by the app">
+        {name} {data.secrets[name] ? 'configured' : 'missing'}
+      </span>
+    ) : (
+      <span className="badge warn" title="The server's shared tokens and keys serve only the default organization">
+        No server key for this organization
+      </span>
+    );
+  const figmaBadge = figma?.configured ? <span className="badge ok">Own token set</span> : secret('FIGMA_TOKEN');
   const origin = location.origin;
   const oauth = data.connectMode === 'oauth';
   /** In oauth mode Jira and Confluence show the connection instead of the token badge. */
@@ -205,7 +216,8 @@ export function Settings() {
           </Integration>
           </>
           )}
-          <Integration title="Figma" source="figma" enabled={s.integrations.figma.enabled} onToggle={(v) => set('integrations.figma.enabled', v)} badges={secret('FIGMA_TOKEN')}>
+          <Integration title="Figma" source="figma" enabled={s.integrations.figma.enabled} onToggle={(v) => set('integrations.figma.enabled', v)} badges={figmaBadge}>
+            <FigmaToken status={figma} onChange={setFigma} toast={toast} blocked={adminBlocked} shared={shared} />
             <Field label="File keys (comma separated)"><input className="input" placeholder="from figma.com/design/<FILE_KEY>/…" value={s.integrations.figma.fileKeys.join(', ')} onChange={(e) => set('integrations.figma.fileKeys', e.target.value.split(',').map((x: string) => parseFigmaFileKey(x)).filter(Boolean))} /></Field>
           </Integration>
         </div>
@@ -510,6 +522,59 @@ function Check({ label, v, on }: { label: ReactNode; v: boolean; on: (v: boolean
 }
 
 /** CI_CONNECT_MODE=oauth: one button connects Jira and Confluence through Atlassian's consent page. */
+/** The workspace's own Figma token: entered once by an Admin, stored encrypted, never shown again. */
+function FigmaToken({ status, onChange, toast, blocked, shared }: { status?: FigmaStatus; onChange: (s: FigmaStatus) => void; toast: (m: string) => void; blocked?: string; shared: boolean }) {
+  const [token, setToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!status) return <Spinner />;
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      toast(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () =>
+    run(async () => {
+      onChange(await api.setFigmaToken(token.trim()));
+      setToken('');
+      toast('Figma token saved');
+    });
+  const remove = () =>
+    run(async () => {
+      if (!window.confirm(shared ? 'Remove the Figma token? The server token (FIGMA_TOKEN) is used again, if it is set.' : 'Remove the Figma token? Figma stops being read until an Admin sets one again.')) return;
+      onChange(await api.removeFigmaToken());
+      toast('Figma token removed');
+    });
+  return (
+    <div className="col" style={{ gap: 6 }}>
+      <Field label={status.configured ? 'Replace the Figma token' : 'Figma personal access token'}>
+        <div className="row">
+          <input className="input" type="password" autoComplete="off" placeholder={status.configured ? '•••••••• (saved)' : 'figd_…'} value={token} onChange={(e) => setToken(e.target.value)} disabled={!!blocked || busy} title={blocked} />
+          <button className="btn sm primary" onClick={save} disabled={!!blocked || busy || !token.trim()} title={blocked}>
+            {busy ? <Spinner /> : 'Save token'}
+          </button>
+          {status.configured && (
+            <button className="btn sm" onClick={remove} disabled={!!blocked || busy} title={blocked}>
+              Remove
+            </button>
+          )}
+        </div>
+      </Field>
+      <p className="small muted" style={{ margin: 0 }}>
+        {status.configured
+          ? `Saved${status.savedBy ? ` by ${status.savedBy}` : ''}${status.savedAt ? ` on ${formatDateTime(status.savedAt)}` : ''}. The token is stored encrypted and never shown again.`
+          : shared
+            ? 'Optional: without its own token this workspace uses the server token (FIGMA_TOKEN).'
+            : 'This organization needs its own token: the server token serves only the default organization.'}
+      </p>
+    </div>
+  );
+}
+
 function AtlassianConnect({ status, onChange, toast }: { status?: AtlassianStatus; onChange: (s: AtlassianStatus) => void; toast: (m: string) => void }) {
   const [busy, setBusy] = useState(false);
   if (!status) return <Spinner />;

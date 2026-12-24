@@ -1,4 +1,4 @@
-import type { AtlassianStatus, ConnectMode } from './connections.js';
+import { figmaStatus, type AtlassianStatus, type ConnectMode } from './connections.js';
 import { pdiSignatureProblem } from './pdi.js';
 import type { Settings } from './store.js';
 import type { Workspace } from './workspaces.js';
@@ -73,6 +73,8 @@ export interface WorkspaceSources {
   lastError?: string;
   /** Distinct OpenAPI files in the last loaded context. */
   apiFiles?: number;
+  /** Whether the workspace has its own Figma token (set by an Admin), which it uses before the server's FIGMA_TOKEN. */
+  ownFigma?: boolean;
 }
 
 /** One tool in one workspace. */
@@ -96,7 +98,8 @@ export async function readWorkspaceSources(w: Workspace, connectMode: ConnectMod
   const state = w.engine.state;
   const lastFetchAt = state.context?.fetchedAt ?? (await w.store.snapshot().catch(() => null))?.analyzedAt;
   const apiFiles = state.context ? new Set(state.context.documents.flatMap((d) => (d.source === 'api' && d.api ? [d.api.file] : []))).size : undefined;
-  return { settings, serverFiles: w.engine.allowServerFiles, connectMode, atlassian, lastFetchAt, lastError: state.lastError, apiFiles };
+  const ownFigma = settings.integrations.figma.enabled ? (await figmaStatus(w.store).catch(() => undefined))?.configured : undefined;
+  return { settings, serverFiles: w.engine.allowServerFiles, connectMode, atlassian, lastFetchAt, lastError: state.lastError, apiFiles, ownFigma };
 }
 
 /** Which tool a failed analysis points at, from its message (connector errors name the tool, its token or its API path). */
@@ -151,7 +154,7 @@ export function placesOf(src: WorkspaceSources, env: Record<string, string | und
 
   if (jira.enabled) places.push(atlassianPlace('jira', !!jira.baseUrl, !!env.JIRA_API_TOKEN, jira.projectKey ? [jira.projectKey.toUpperCase()] : []));
   if (confluence.enabled) places.push(atlassianPlace('confluence', !!confluence.baseUrl, !!(env.CONFLUENCE_API_TOKEN ?? env.JIRA_API_TOKEN), confluence.spaceKeys));
-  if (figma.enabled) places.push(failed('figma', env.FIGMA_TOKEN ? { tool: 'figma', state: 'connected', scopeKeys: figma.fileKeys, lastFetchAt } : { tool: 'figma', state: 'not_connected', scopeKeys: figma.fileKeys }));
+  if (figma.enabled) places.push(failed('figma', src.ownFigma || env.FIGMA_TOKEN ? { tool: 'figma', state: 'connected', scopeKeys: figma.fileKeys, lastFetchAt } : { tool: 'figma', state: 'not_connected', scopeKeys: figma.fileKeys }));
   if (openapi?.enabled && src.serverFiles) places.push(failed('openapi', { tool: 'openapi', state: openapi.specPath ? 'connected' : 'not_connected', ...(src.apiFiles !== undefined && { scopeCount: src.apiFiles }), lastFetchAt }));
   return places;
 }

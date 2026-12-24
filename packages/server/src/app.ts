@@ -188,6 +188,8 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     w.store.alwaysEncrypt = encryptAll;
     // People log in: a workspace's settings may not name files on the server (T9).
     w.engine.allowServerFiles = authMode !== 'accounts';
+    // Decision 7: the server's shared tokens and AI keys serve only the default organization's workspaces.
+    w.engine.sharedSecrets = () => access.isFirst(w);
     if (aiPlatform) w.engine.aiPlatform = { config: aiPlatform, budget: aiBudget, workspace: w.id };
     // AN14: the organization's model, for the workspaces of the installation's suite organization (decided at each call).
     w.engine.suiteModel = (effort) => modelChoiceOf(w, effort);
