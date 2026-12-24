@@ -232,11 +232,15 @@ export class SuiteModel {
   /** The last answer read (`null` = none set) and until when it is used without asking again. */
   private known?: { value: ModelConnection | null; until: number };
   private retryAt = 0;
+  /** The other organizations' connections (step 5 of docs/plan-wielodostepnosc.md), each read on its own. */
+  private readonly others = new Map<string, SuiteModel>();
 
   constructor(
-    suite: Pick<SuiteLoginConfig, 'issuer' | 'clientId' | 'clientSecret' | 'organization'>,
+    private readonly suite: Pick<SuiteLoginConfig, 'issuer' | 'clientId' | 'clientSecret' | 'organization'>,
     readonly settings: SuiteModelSettings,
-    opts: SuiteModelOptions = {},
+    private readonly opts: SuiteModelOptions = {},
+    /** Internal: the installation's own connection, whose tokens another organization's connection shares. */
+    root?: SuiteModel,
   ) {
     checkIssuer(suite.issuer);
     this.app = suite.clientId;
@@ -246,8 +250,24 @@ export class SuiteModel {
     this.log = opts.log ?? (() => {});
     this.makeGatewayFetch = opts.gatewayFetch ?? ((limits) => gatewayFetch({ allowPrivate: settings.allowPrivate, ...limits }));
     this.connectionUrl = `${new URL(suite.issuer).origin}${MODEL_PATH}?${new URLSearchParams({ organization: suite.organization })}`;
-    this.serviceToken = new ClientToken(suite.issuer, suite.clientId, suite.clientSecret, this.http, this.now);
-    if (settings.modelClientSecret) this.modelToken = new ClientToken(suite.issuer, settings.modelClientId, settings.modelClientSecret, this.http, this.now);
+    this.serviceToken = root?.serviceToken ?? new ClientToken(suite.issuer, suite.clientId, suite.clientSecret, this.http, this.now);
+    if (root) this.modelToken = root.modelToken;
+    else if (settings.modelClientSecret) this.modelToken = new ClientToken(suite.issuer, settings.modelClientId, settings.modelClientSecret, this.http, this.now);
+  }
+
+  /**
+   * The connection of the suite organization `alias`: this one for its own, otherwise one with the same client and
+   * tokens that reads `alias`'s answer. `CI_AI_GATEWAY_KEY` belongs to the installation's own organization only, so
+   * another organization's `app_key` gateway stays off (decision 7).
+   */
+  forOrganization(alias: string): SuiteModel {
+    if (alias === this.organization) return this;
+    let other = this.others.get(alias);
+    if (!other) {
+      other = new SuiteModel({ ...this.suite, organization: alias }, { ...this.settings, gatewayKey: undefined }, this.opts, this);
+      this.others.set(alias, other);
+    }
+    return other;
   }
 
   /**
