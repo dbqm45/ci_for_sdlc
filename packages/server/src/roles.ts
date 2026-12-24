@@ -52,6 +52,9 @@ const ROUTE_ROLES: Record<string, Role> = {
   'GET /invitations': 'admin',
   'POST /invitations': 'admin',
   'DELETE /invitations/:id': 'admin',
+  'GET /tokens': 'admin',
+  'POST /tokens': 'admin',
+  'DELETE /tokens/:id': 'admin',
   // An operator of the installation (checked by the route itself: CI_OPERATOR_EMAILS, not a role).
   'POST /orgs': 'viewer',
   'POST /beta/enrollments/:id/approve': 'viewer',

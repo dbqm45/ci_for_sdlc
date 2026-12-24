@@ -153,12 +153,15 @@ const SLACK_USER = /^[UW][A-Z0-9]{2,20}$/;
 const EVENT_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const KEY = /^[A-Z][A-Z0-9_]*-\d+$/;
 const WORKSPACE = new RegExp(WORKSPACE_ID_PATTERN);
+const ORGANIZATION = /^[a-z0-9-]{1,63}$/;
 /** A person's `sub` in the suite identity service (a Keycloak user id). */
 const SUITE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface ChannelQuestion {
   id: string;
   platform: 'slack';
+  /** The suite alias of the organization (step 6); without it, the installation's first organization. */
+  organization?: string;
   workspace?: string;
   item: string;
   text: string;
@@ -174,6 +177,7 @@ export function parseChannelQuestion(body: unknown): ChannelQuestion | string {
   const str = (v: unknown, max: number) => typeof v === 'string' && v.length <= max;
   if (!str(b.id, 128) || !EVENT_ID.test(b.id as string)) return 'id: 1–128 letters, digits, ".", "_", ":" or "-"';
   if (b.platform !== 'slack') return 'platform: only "slack" is supported';
+  if (b.organization !== undefined && (!str(b.organization, 63) || !ORGANIZATION.test(b.organization as string))) return 'organization: a suite organization alias';
   if (b.workspace !== undefined && (!str(b.workspace, 40) || !WORKSPACE.test(b.workspace as string))) return 'workspace: not a workspace id';
   if (!str(b.item, 64) || !KEY.test(b.item as string)) return 'item: a work item key such as PAY-123';
   if (!str(b.text, 2000) || !(b.text as string).trim()) return 'text: 1–2000 characters';
@@ -184,11 +188,12 @@ export function parseChannelQuestion(body: unknown): ChannelQuestion | string {
   if (a.suite_id !== undefined && (typeof a.suite_id !== 'string' || !SUITE_ID.test(a.suite_id))) return 'author.suite_id: a suite identity id (UUID)';
   const extraAuthor = Object.keys(a).filter((k) => !['name', 'user', 'suite_id'].includes(k));
   if (extraAuthor.length) return `Unknown author fields: ${extraAuthor.slice(0, 5).join(', ')}`;
-  const extra = Object.keys(b).filter((k) => !['id', 'platform', 'workspace', 'item', 'text', 'link', 'author'].includes(k));
+  const extra = Object.keys(b).filter((k) => !['id', 'platform', 'organization', 'workspace', 'item', 'text', 'link', 'author'].includes(k));
   if (extra.length) return `Unknown fields: ${extra.slice(0, 5).join(', ')}`;
   return {
     id: b.id as string,
     platform: 'slack',
+    ...(b.organization !== undefined && { organization: b.organization as string }),
     ...(b.workspace !== undefined && { workspace: b.workspace as string }),
     item: b.item as string,
     text: b.text as string,

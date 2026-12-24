@@ -187,6 +187,16 @@ export interface Invitation {
   expiresAt: string;
 }
 
+/** An organization token for machines. Its secret is shown once, when it is created. */
+export interface OrgTokenView {
+  id: string;
+  name: string;
+  scope: 'read' | 'criteria';
+  createdBy: string;
+  createdAt: string;
+  lastUsedAt?: string;
+}
+
 async function req<T>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   return (await send(method, url, body, headers)).json as T;
 }
@@ -325,6 +335,9 @@ export const api = {
   /** The link is returned only here; only a hash of its token is kept on the server. */
   invite: (role: Role, email: string) => req<Invitation & { link: string }>('POST', '/api/invitations', { role, ...(email.trim() && { email: email.trim() }) }),
   revokeInvitation: (id: string) => send('DELETE', `/api/invitations/${encodeURIComponent(id)}`).then(() => undefined),
+  orgTokens: () => req<OrgTokenView[]>('GET', '/api/tokens'),
+  createOrgToken: (name: string, scope: OrgTokenView['scope']) => req<{ token: OrgTokenView; secret: string }>('POST', '/api/tokens', { name: name.trim(), scope }),
+  revokeOrgToken: (id: string) => send('DELETE', `/api/tokens/${encodeURIComponent(id)}`).then(() => undefined),
   /** Closed beta (docs/BETA-ENROLLMENT-PLAN.md): public, whether teams may apply. */
   betaInfo: () => req<{ open: boolean; weeks: number }>('GET', '/api/beta'),
   applyForBeta: (body: ReturnType<typeof applicationBody>) => req<{ received: true; confirm?: boolean }>('POST', '/api/beta/apply', body),

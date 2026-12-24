@@ -102,9 +102,9 @@ describe('organizations', () => {
     expect((await send(adam, 'PATCH', `/api/workspaces/${betaTeam()}`, { name: 'Taken over' })).statusCode).toBe(404);
     expect((await send(adam, 'DELETE', `/api/workspaces/${betaTeam()}`, { confirm: betaTeam() })).statusCode).toBe(404);
     expect((await send(bea, 'DELETE', '/api/workspaces/default', { confirm: 'default' })).statusCode).toBe(404);
-    // Machines with the admin token still see every workspace.
+    // The admin token is the first organization's (step 6, decision 8): another organization's workspaces are not its.
     const all = await app.app.inject({ method: 'GET', url: '/api/workspaces', headers: { authorization: 'Bearer dummy-admin-token' } });
-    expect(all.json().map((w: { id: string }) => w.id).sort()).toEqual([betaTeam(), 'default']);
+    expect(all.json().map((w: { id: string }) => w.id)).toEqual(['default']);
   });
 
   it('ORG-05: a workspace created by a person belongs to their organization', async () => {

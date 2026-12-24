@@ -673,12 +673,14 @@ export async function workspaceRoutes(app: FastifyInstance, { of, access, connec
 
   // ------------------------------------------------------------------ webhooks (Jira / Confluence / Figma)
   app.post<{ Params: { source: string } }>('/webhooks/:source', async (req, reply) => {
-    const { store, engine, id } = of(req);
+    const w = of(req);
+    const { store, engine, id } = w;
     const secret = process.env.CI_WEBHOOK_SECRET;
     // Without a secret anyone could start analyses (and spend the AI budget): closed in production (T9).
     if (!secret && process.env.NODE_ENV === 'production') throw httpError(503, 'Change notifications are off: set CI_WEBHOOK_SECRET on the server.');
     const given = String(req.headers['x-ci-webhook-secret'] ?? (req.query as Record<string, string>)?.secret ?? '');
-    if (secret && !sameText(given, workspaceWebhookSecret(secret, id)) && !sameText(given, secret)) throw httpError(401, 'Invalid webhook secret');
+    // The global secret serves the first organization only (step 6); another one uses its workspaces' own secrets.
+    if (secret && !sameText(given, workspaceWebhookSecret(secret, id)) && !(access.isFirst(w) && sameText(given, secret))) throw httpError(401, 'Invalid webhook secret');
     const s = await store.settings();
     const sources: Record<string, boolean> = { jira: s.schedule.onJiraChange, confluence: s.schedule.onConfluenceChange, figma: s.schedule.onFigmaChange };
     if (!Object.hasOwn(sources, req.params.source)) throw httpError(404, 'Unknown source');

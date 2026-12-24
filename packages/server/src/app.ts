@@ -26,6 +26,7 @@ import { SuiteApps } from './suite-apps.js';
 import { MODEL_PATH, SUITE_MODEL_PER_MINUTE, SuiteModel, isOrganization, isPerson, modelSignatureProblem, suiteModelSettings, type ModelChoice } from './suite-model.js';
 import { addQuestion, parseChannelQuestion, suggestWording, type ChannelsOptions } from './questions.js';
 import { ORGANIZATION_PATTERN, SUITE_CONNECTIONS_PATH, SUITE_CONNECTIONS_PER_MINUTE, contractTime, placesOf, readWorkspaceSources, suiteAppId, suiteConnectionsSecret, suiteSignatureProblem, summarizeConnections, toolsUsed, type ConnectionsSummary } from './suite-connections.js';
+import { ApiTokens, isOrgToken, TOKEN_SCOPES, type TokenScope } from './api-tokens.js';
 import { actorOf, guardConfigFromEnv, httpError, notFound, registerGuards, registerProblemHandler, type GuardConfig } from './http.js';
 import { ensure, who, withoutSecret, workspaceRoutes } from './routes-workspace.js';
 import { MUTATION, NEW_WORKSPACE_ID_PATTERN, WORKSPACE_ID_PATTERN, approvalRequestBody, changeParams, errors, suiteDecisionsQuery, oauthCallbackQuery, problem, workspaceBody, workspaceDeleteBody, workspaceParams, workspaceRenameBody } from './schemas.js';
@@ -250,6 +251,9 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     suiteOrganization: suiteCfg?.organization,
   });
   if (accounts.enabled) await accounts.init();
+  // The tokens an organization's Admin issues for its machines (docs/plan-wielodostepnosc.md, step 6).
+  const apiTokens = new ApiTokens(installationSpace(storage));
+  if (accounts.enabled) await apiTokens.init();
   const access = new Access(accounts, workspaces);
   if (accounts.enabled) await moveForeignOutbox();
   /**
@@ -341,20 +345,23 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   const alerts = new Alerts(mailer, { to: alertEmails, publicUrl: connect.publicUrl, log: (o, msg) => app.log.warn(o, msg) });
   const alert = (...a: Parameters<Alerts['notify']>) => void alerts.notify(...a);
   onAiLimit = (s) => alert('ai_limit_reached', s.workspace, { month: s.month, limitUsd: s.limitUsd, spentUsd: s.spentUsd, change: 'the operator page → AI limits' });
-  // A team sees in its own audit when the platform operator reached its workspace with the admin token (docs/TRUST.md):
-  // once per route and hour, never what was read.
-  const operatorAccessNoted = new Map<string, number>();
-  app.addHook('onResponse', async (req) => {
-    if (req.principal !== 'admin_token' || !accounts.enabled) return;
+  // An organization sees in its own audit when one of its tokens read a workspace: once per token, route and hour,
+  // never what was read. (The admin token reads only the first organization's workspaces, decision 8.)
+  const tokenUseNoted = new Map<string, number>();
+  // Before the answer leaves (onSend), so the entry is there once the caller has its answer.
+  app.addHook('onSend', async (req, reply, payload) => {
+    const t = req.orgToken;
+    if (req.principal !== 'org_token' || !t || reply.statusCode >= 400) return payload;
     const ws = /^\/api\/w\/([^/?]+)/.exec(req.url)?.[1];
-    const w = ws ? workspaces.get(decodeURIComponent(ws)) : undefined;
-    if (!w || access.organizationOf(w) === accounts.homeOrgId) return;
+    const w = workspaces.get(ws ? decodeURIComponent(ws) : DEFAULT_WORKSPACE);
+    if (!w || access.organizationOf(w) !== t.orgId) return payload;
     const route = `${req.method} ${req.routeOptions.url ?? req.url.split('?')[0]}`;
-    const key = `${w.id} ${route}`;
+    const key = `${t.id} ${w.id} ${route}`;
     const now = Date.now();
-    if (now - (operatorAccessNoted.get(key) ?? 0) < 3_600_000) return;
-    operatorAccessNoted.set(key, now);
-    await w.store.audit({ at: new Date(now).toISOString(), kind: 'access', actor: 'platform operator', via: 'admin_token', summary: `The platform operator used ${route} on this workspace (admin token)` }).catch(() => undefined);
+    if (now - (tokenUseNoted.get(key) ?? 0) < 3_600_000) return payload;
+    tokenUseNoted.set(key, now);
+    await w.store.audit({ at: new Date(now).toISOString(), kind: 'access', actor: t.name, via: 'org_token', summary: `The token "${t.name}" read ${route}` }).catch(() => undefined);
+    return payload;
   });
   app.addHook('onResponse', async (req, reply) => {
     if (reply.statusCode >= 500 && req.url.split('?')[0] !== '/api/health') alert('server_error', `${req.method} ${req.routeOptions.url ?? req.url.split('?')[0]}`, { status: reply.statusCode, requestId: req.id });
@@ -476,6 +483,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   const guard: GuardConfig = { adminToken: opts.adminToken ?? env.adminToken, readToken: opts.readToken ?? env.readToken, allowedHosts: opts.allowedHosts ?? env.allowedHosts, allowedOrigins: opts.allowedOrigins ?? env.allowedOrigins,
     mode: authMode,
     session: (req) => accounts.session(cookieValue(req.headers.cookie, SESSION_COOKIE)),
+    orgToken: (secret) => (accounts.enabled ? apiTokens.find(secret) : undefined),
     devOpen: local.enabled,
   };
 
@@ -751,6 +759,43 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     return reply.code(204).send();
   });
 
+  // Step 6 (docs/plan-wielodostepnosc.md): the organization's own tokens for machines (read, criteria); the secret is shown once and kept as a hash.
+  const tokenParams = memberParams;
+  app.get('/api/tokens', { schema: { summary: "The organization's tokens for machines (Admin); never their secrets" } }, async (req, reply) => {
+    if (!accounts.enabled) return reply.code(404).send({ error: 'Organization tokens need accounts' });
+    return apiTokens.list(access.organization(req) ?? '');
+  });
+
+  app.post<{ Body: { name: string; scope: TokenScope } }>(
+    '/api/tokens',
+    {
+      schema: {
+        summary: 'Create an organization token: read (GET of its workspaces) or criteria (GET /api/suite/criteria); the secret is returned once (Admin)',
+        body: { type: 'object', required: ['name', 'scope'], additionalProperties: false, properties: { name: { type: 'string', minLength: 1, maxLength: 80 }, scope: { type: 'string', enum: TOKEN_SCOPES } } },
+        response: errors(400, 403, 404, 409, 422),
+        ...MUTATION,
+      },
+    },
+    async (req, reply) => {
+      if (!accounts.enabled) return reply.code(404).send({ error: 'Organization tokens need accounts' });
+      const name = req.body.name.trim();
+      if (!name) return reply.code(400).send({ error: 'The token needs a name' });
+      const orgId = access.organization(req) ?? '';
+      const { actor, via } = who(req, null);
+      const created = await apiTokens.create(orgId, name, req.body.scope, actor ?? 'admin');
+      await access.auditOf(orgId).audit({ at: new Date().toISOString(), kind: 'member', actor, via, summary: `Token "${name}" (${req.body.scope}) created` });
+      return reply.code(201).send(created);
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>('/api/tokens/:id', { schema: { summary: 'Revoke an organization token at once (Admin)', params: tokenParams, response: errors(403, 404), ...MUTATION } }, async (req, reply) => {
+    if (!accounts.enabled) return reply.code(404).send({ error: 'Organization tokens need accounts' });
+    const orgId = access.organization(req) ?? '';
+    const revoked = await apiTokens.revoke(req.params.id, orgId);
+    await access.auditOf(orgId).audit({ at: new Date().toISOString(), kind: 'member', ...who(req, null), summary: `Token "${revoked.name}" revoked` });
+    return reply.code(204).send();
+  });
+
   // D9: the copy of the suite decisions — at start and every 15 minutes, never holding a response.
   if (suite.enabled) inBackground(suite.refresh());
   const suiteTimer = suite.enabled ? setInterval(() => inBackground(suite.refresh()), 15 * 60_000) : undefined;
@@ -1002,6 +1047,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       for (const d of archived) await eraseDeleted(d.archivedAs, at, by, 'operator');
       const events = await usage.eraseOrg(org.id, archived.map((d) => d.id));
       const enrollment = await beta.eraseOrg(org.id);
+      await apiTokens.eraseOrg(org.id);
       const people = await accounts.eraseOrg(org.id);
       const summary = { workspaces: archived.length, people: people.people, invitations: people.invitations, usageEvents: events, surveyAnswers: enrollment.answers, betaEnrollments: enrollment.enrollments };
       await recordErasure({ at, kind: 'org_erased', org: org.name, by, ...summary });
@@ -1491,8 +1537,20 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       }
       const q = parseChannelQuestion(parsed);
       if (typeof q === 'string') throw httpError(400, q);
-      const w = workspaces.get(q.workspace ?? DEFAULT_WORKSPACE);
-      if (!w) throw httpError(404, `No workspace ${q.workspace}`);
+      // Step 6: the question names its organization by suite alias; without one it is the first organization's, as before.
+      const orgId = !accounts.enabled
+        ? undefined
+        : q.organization === undefined
+          ? accounts.homeOrgId
+          : accounts.allOrgs().find((o) => suiteAliasOf(o.id, suiteCfg?.organization) === q.organization)?.id;
+      if (accounts.enabled && !orgId) throw httpError(404, `No organization ${q.organization}`);
+      const inOrg = orgId ? access.workspacesOf(orgId) : undefined;
+      const w = inOrg
+        ? q.workspace === undefined
+          ? (inOrg.find((x) => x.id === DEFAULT_WORKSPACE) ?? (orgId !== accounts.homeOrgId && inOrg.length === 1 ? inOrg[0] : undefined))
+          : inOrg.find((x) => x.id === q.workspace)
+        : workspaces.get(q.workspace ?? DEFAULT_WORKSPACE);
+      if (!w) throw httpError(404, `No workspace ${q.workspace ?? DEFAULT_WORKSPACE}${q.organization ? ` in the organization ${q.organization}` : ''}`);
       const suiteId = q.author.suite_id;
       const author = suiteId ? q.author.name : `${q.author.name} (Slack)`;
       const { question, duplicate } = await addQuestion(
@@ -1545,14 +1603,27 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     SUITE_CRITERIA_PATH,
     { schema: { hide: true } },
     async (req, reply): Promise<{ organization: string; workspace: string; key: string; type: string; title: string; url?: string; criteria: Criterion[] } | void> => {
-      if (!suiteCfg || !criteriaTokens) return notFound(req, reply);
+      if (!suiteCfg) return notFound(req, reply);
+      const authorization = typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined;
+      const given = /^Bearer\s+(\S+)$/i.exec(authorization ?? '')?.[1];
+      // Step 6: an organization's criteria token reads its own organization; the suite service account the first one.
+      const orgToken = accounts.enabled && given && isOrgToken(given) ? given : undefined;
+      if (!orgToken && !criteriaTokens) return notFound(req, reply);
       if (!suiteCriteriaAllowed(req.ip, Date.now())) throw httpError(429, 'Too many requests from this client; try again in a minute.', { 'retry-after': '60' });
-      try {
-        await criteriaTokens.check(typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined);
-      } catch (e) {
-        if (e instanceof TokenRefused) throw httpError(e.status, e.message, e.status === 401 ? { 'www-authenticate': 'Bearer' } : undefined);
-        req.log.warn(`The suite's keys could not be read: ${e instanceof Error ? e.message : String(e)}`);
-        throw httpError(503, 'The suite identity service cannot be reached; try again later.', { 'retry-after': '60' });
+      let tokenOrg: string | undefined;
+      if (orgToken) {
+        const t = apiTokens.find(orgToken);
+        if (!t) throw httpError(401, 'The token is not valid or was revoked.', { 'www-authenticate': 'Bearer' });
+        if (t.scope !== 'criteria') throw httpError(403, 'The token is not a criteria token.');
+        tokenOrg = t.orgId;
+      } else {
+        try {
+          await criteriaTokens!.check(authorization);
+        } catch (e) {
+          if (e instanceof TokenRefused) throw httpError(e.status, e.message, e.status === 401 ? { 'www-authenticate': 'Bearer' } : undefined);
+          req.log.warn(`The suite's keys could not be read: ${e instanceof Error ? e.message : String(e)}`);
+          throw httpError(503, 'The suite identity service cannot be reached; try again later.', { 'retry-after': '60' });
+        }
       }
       const q = req.query;
       const organization = typeof q.organization === 'string' ? q.organization : '';
@@ -1562,7 +1633,12 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       if (!new RegExp(WORKSPACE_ID_PATTERN).test(workspace)) throw httpError(400, 'workspace must be a workspace id such as mobile.');
       if (key.length > 64 || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(key)) throw httpError(400, 'key must be a work item key such as PAY-123.');
       reply.header('cache-control', 'no-store');
-      const w = organization === suiteCfg.organization ? access.firstWorkspaces().find((x) => x.id === workspace) : undefined;
+      if (tokenOrg && suiteAliasOf(tokenOrg, suiteCfg.organization) !== organization) throw httpError(403, `The token does not belong to the suite organization ${organization}.`);
+      const w = tokenOrg
+        ? access.workspacesOf(tokenOrg).find((x) => x.id === workspace)
+        : organization === suiteCfg.organization
+          ? access.firstWorkspaces().find((x) => x.id === workspace)
+          : undefined;
       if (!w) throw httpError(404, `No workspace ${workspace} in the suite organization ${organization}.`);
       try {
         if (!w.engine.state.context) await ensure(w.engine);

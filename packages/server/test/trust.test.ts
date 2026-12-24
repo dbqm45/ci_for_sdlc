@@ -102,18 +102,16 @@ describe('AI: never', () => {
 });
 
 describe("the operator's access", () => {
-  it("TR-04: the admin token on a team's workspace is noted in that team's audit, once per route and hour; the first organization's is not", async () => {
+  it("TR-04: the admin token reads the first organization's workspaces only (decision 8); another team's is a 404 and nothing is noted there", async () => {
     fakeAtlassian();
     const app = await startAccounts(dir, { bootstrapEmail: ADA.email, operatorEmails: [ADA.email!], adminToken: 'dummy-admin-token' });
     try {
       const ada = (await login(app.app)).session!;
       await app.app.inject({ method: 'POST', url: '/api/orgs', headers: browser(ada), payload: { name: 'Gamma', workspace: { id: 'gamma' }, ownerEmail: 'bea@gamma.example' } });
       const token = { authorization: 'Bearer dummy-admin-token' };
-      await app.app.inject({ method: 'GET', url: `/api/w/${markedId(app, 'gamma')}/settings`, headers: token });
-      await app.app.inject({ method: 'GET', url: `/api/w/${markedId(app, 'gamma')}/settings`, headers: token });
-      await app.app.inject({ method: 'GET', url: '/api/w/default/settings', headers: token });
-      const team = (await app.workspaces.get(markedId(app, 'gamma'))!.store.auditLog()).filter((a) => a.kind === 'access');
-      expect(team.map((a) => a.summary)).toEqual(['The platform operator used GET /api/w/:ws/settings on this workspace (admin token)']);
+      expect((await app.app.inject({ method: 'GET', url: `/api/w/${markedId(app, 'gamma')}/settings`, headers: token })).statusCode).toBe(404);
+      expect((await app.app.inject({ method: 'GET', url: '/api/w/default/settings', headers: token })).statusCode).toBe(200);
+      expect((await app.workspaces.get(markedId(app, 'gamma'))!.store.auditLog()).filter((a) => a.kind === 'access')).toEqual([]);
       expect((await app.workspaces.default.store.auditLog()).filter((a) => a.kind === 'access')).toEqual([]);
     } finally {
       await app.app.close();

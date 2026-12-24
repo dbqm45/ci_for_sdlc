@@ -101,6 +101,9 @@ decide about the retry limit?".
   is a tool error saying what to set, and nothing is sent.
 - **`CI_SDLC_TOKEN`** (optional) is sent as `Authorization: Bearer` on every request. Set it to the server's
   `CI_READ_TOKEN` when the server has one (without `CI_READ_TOKEN` the server's reads are open and no token is needed).
+  On a server with accounts, an organization other than the default one uses a `read` organization token instead
+  (`dit_…`, issued by its Admin in Settings → Organization tokens): it reads that organization's workspaces only, and
+  its use is noted in their audit.
   Do not put the admin token there: a read-only client should not hold a credential that can change state. A 401 is a
   tool error saying to set or check `CI_SDLC_TOKEN`; the token never appears in a message.
 - Arguments are checked before any request (only the declared ones, keys like `PAY-12`, values from their lists);
