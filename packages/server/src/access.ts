@@ -23,9 +23,9 @@ export class Access {
     return this.accounts.enabled ? (w.orgId ?? this.accounts.homeOrgId) : undefined;
   }
 
-  /** The organization a request acts for: the person's, or the first one for a machine with a token. */
+  /** The organization a request acts for: the person's, an organization token's, or the first one for the installation's tokens. */
   organization(req: FastifyRequest): string | undefined {
-    return req.account?.orgId ?? this.accounts.homeOrgId;
+    return req.account?.orgId ?? req.orgToken?.orgId ?? this.accounts.homeOrgId;
   }
 
   /** Whether the workspace is the first organization's (every one in token mode): the pdi link and the suite's model are its own. */
@@ -33,15 +33,20 @@ export class Access {
     return !this.accounts.enabled || this.organizationOf(w) === this.accounts.homeOrgId;
   }
 
-  /** Whether the request works in the first organization (always in token mode, and for a machine with a token). */
+  /** Whether the request works in the first organization (always in token mode, and for the installation's tokens). */
   inFirst(req: FastifyRequest): boolean {
-    return !this.accounts.enabled || !req.account || req.account.orgId === this.accounts.homeOrgId;
+    return !this.accounts.enabled || this.organization(req) === this.accounts.homeOrgId;
   }
 
-  /** Token mode and the operator's machine see all, the read token the first organization, a person the one they work in. */
+  /**
+   * Token mode sees all. The installation's tokens (CI_ADMIN_TOKEN, CI_READ_TOKEN) are the first organization's
+   * (decision 8), an organization token its organization's, a person the one they work in. A request with none of them
+   * (a signed webhook) names its workspace itself and its route checks the organization.
+   */
   private may(req: FastifyRequest, w: Workspace): boolean {
     if (!this.accounts.enabled) return true;
-    if (req.principal === 'read_token') return this.isFirst(w);
+    if (req.principal === 'read_token' || req.principal === 'admin_token') return this.isFirst(w);
+    if (req.orgToken) return this.organizationOf(w) === req.orgToken.orgId;
     return !req.account || this.organizationOf(w) === req.account.orgId;
   }
 

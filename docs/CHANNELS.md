@@ -40,7 +40,11 @@ dopasowuje ją po zweryfikowanym e-mailu użytkownika Slacka. Wtedy autorem pyta
 i autorem zostaje nazwa ze Slacka z dopiskiem. Inne pola w `author` → 400.
 
 - `id` — identyfikator zdarzenia ze Slacka; ponowne doręczenie tego samego `id` niczego nie dodaje (`duplicate: true`).
-- `workspace` — opcjonalnie; bez niego przestrzeń domyślna. Mapowanie kanału Slacka na przestrzeń trzyma `di-channels`.
+- `organization` — opcjonalnie, alias organizacji w suicie (`[a-z0-9-]{1,63}`). Bez niego organizacja domyślna, jak
+  dotąd. Nieznana organizacja → 404, nic się nie zapisuje.
+- `workspace` — opcjonalnie; bez niego przestrzeń domyślna, a w innej organizacji jej jedyna przestrzeń (gdy ma ich
+  więcej, `workspace` jest wymagane, inaczej 404). Przestrzeń szukana jest tylko w podanej organizacji: przestrzeń innej
+  organizacji → 404 i nic się nie zapisuje. Mapowanie kanału Slacka na organizację i przestrzeń trzyma `di-channels`.
 - `link` — zwykle odnośnik do wiadomości w Slacku.
 
 Odpowiedzi: 200 `{ question, duplicate, url? }` (`url` — strona elementu, gdy ustawiony jest `CI_PUBLIC_URL`;

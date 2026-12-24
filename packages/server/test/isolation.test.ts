@@ -50,6 +50,9 @@ const GLOBAL: Record<string, 'none' | 'organization' | 'first' | 'operator' | 's
   'GET /api/invitations': 'organization',
   'POST /api/invitations': 'organization',
   'DELETE /api/invitations/:id': 'organization',
+  'GET /api/tokens': 'organization',
+  'POST /api/tokens': 'organization',
+  'DELETE /api/tokens/:id': 'organization',
   'GET /api/beta/surveys': 'organization',
   'POST /api/beta/surveys/:id/answers': 'organization',
   'PUT /api/beta/measurement': 'organization',
@@ -107,6 +110,7 @@ describe.each([['files'], ['postgres']] as const)('organizations are kept apart 
   let ann: string;
   let gus: string;
   let eve: string;
+  let globexToken: { token: { id: string }; secret: string };
   const saved = process.env.CI_DISABLE_SCHEDULE;
 
   const call = (session: string, method: string, url: string, payload?: object, headers: Record<string, string> = {}) =>
@@ -169,6 +173,9 @@ describe.each([['files'], ['postgres']] as const)('organizations are kept apart 
       expect((await call(who, 'POST', `/api/w/${ws}/items/PAY-123/questions`, { text: `Question of ${text}` })).statusCode).toBe(200);
     }
     expect((await call(gus, 'POST', '/api/invitations', { role: 'member', email: `new@${MARK}.example` })).statusCode).toBe(201);
+    const issued = await call(gus, 'POST', '/api/tokens', { name: `Token ${MARK}`, scope: 'read' });
+    expect(issued.statusCode).toBe(201);
+    globexToken = issued.json();
     expect(await contents()).toContain(MARK);
     base = await app.app.listen({ port: 0, host: '127.0.0.1' });
   });
@@ -187,6 +194,7 @@ describe.each([['files'], ['postgres']] as const)('organizations are kept apart 
       expect((await get(who, '/api/workspaces')).json()).toEqual([{ id: 'default', name: 'Default' }, { id: 'mobile', name: 'Mobile' }]);
       expect((await get(who, '/api/members')).json().map((m: { name: string }) => m.name).sort()).toEqual([ANN.name, EVE.name, OP.name].sort());
       expect((await get(who, '/api/invitations')).json()).toEqual([]);
+      expect((await get(who, '/api/tokens')).json()).toEqual([]);
       const { changes } = (await get(who, '/api/changes')).json() as { changes: { change: string; items: unknown[] }[] };
       expect(changes.map((c) => [c.change, c.items.length])).toEqual([['CHG-1', 1]]);
       expect((await get(who, '/api/auth/me')).body).not.toMatch(foreign());
@@ -219,6 +227,11 @@ describe.each([['files'], ['postgres']] as const)('organizations are kept apart 
       expect((await call(gus, method, path.replace(':change', 'CHG-1'), method === 'GET' ? undefined : {})).statusCode, route).toBe(404);
     }
     expect(await contents()).toBe(before);
+    // globex's organization token reads globex only (its use is noted in globex's audit, so after the check above): acme's workspaces answer as ones that do not exist.
+    const bearer = (url: string) => app.app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${globexToken.secret}` } });
+    expect((await bearer(`/api/w/${globex.ws}/settings`)).statusCode).toBe(200);
+    for (const url of ['/api/w/default/settings', '/api/w/mobile/settings', '/api/settings', '/api/changes']) expect((await bearer(url)).statusCode, url).toBe(404);
+    expect((await bearer('/api/workspaces')).body).not.toMatch(/mobile"|default"/);
   });
 
   it.skipIf(skip)('ISO-03: nothing of another organization can be changed, renamed, deleted or removed', async () => {
@@ -232,6 +245,7 @@ describe.each([['files'], ['postgres']] as const)('organizations are kept apart 
       expect((await call(who, 'PATCH', `/api/members/${gusId}`, { role: 'viewer' })).statusCode).toBe(404);
       expect((await call(who, 'DELETE', `/api/members/${gusId}`)).statusCode).toBe(404);
       expect((await call(who, 'DELETE', `/api/invitations/${invitation}`)).statusCode).toBe(404);
+      expect((await call(who, 'DELETE', `/api/tokens/${globexToken.token.id}`)).statusCode).toBe(404);
     }
     expect(await contents()).toBe(before);
     expect(JSON.stringify([app.accounts.members(globex.org), app.accounts.openInvitations(globex.org)])).toBe(people);

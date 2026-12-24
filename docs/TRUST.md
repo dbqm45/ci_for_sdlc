@@ -62,8 +62,10 @@ Pełna lista podprzetwarzających jest w umowie powierzenia (DPA).
 
 - Usługę prowadzi jeden operator (właściciel produktu). Panel operatora pokazuje zgłoszenia, liczby użycia i wydatki
   AI — **nie treść** analiz zespołów.
-- Dostęp techniczny do przestrzeni zespołu (token administratora) jest używany tylko na prośbę zespołu, przy zgłoszeniu
-  problemu. **Każde takie użycie zapisuje się w dzienniku audytu tej przestrzeni** („The platform operator used …”),
+- Token administratora instalacji obsługuje trasy operatora (organizacje, beta, usuwanie danych, limity AI), ale
+  **nie czyta i nie zmienia przestrzeni zespołu** spoza organizacji operatora. Gdy zespół prosi o pomoc, jego Admin
+  wystawia w Settings → Organization tokens token tylko do odczytu, przekazuje go operatorowi i może go odebrać w każdej
+  chwili. **Każde użycie takiego tokenu zapisuje się w dzienniku audytu tej przestrzeni** („The token … read …”),
   który zespół widzi w Quorum.
 - Konta u dostawców (Render, AWS, Backblaze, Resend) mają włączone 2FA; dostęp ma tylko operator.
 

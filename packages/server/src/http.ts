@@ -3,10 +3,11 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { FigmaRateLimitError } from '@ci/core';
 import type { Account } from './accounts.js';
+import { isOrgToken, type OrgToken } from './api-tokens.js';
 import { atLeast, requiredRole } from './roles.js';
 
 /** How the caller proved it may change state. Recorded with every audit entry it causes. */
-export type Principal = 'admin_token' | 'loopback' | 'pdi_signature' | 'channels_signature' | 'session' | 'read_token';
+export type Principal = 'admin_token' | 'loopback' | 'pdi_signature' | 'channels_signature' | 'session' | 'read_token' | 'org_token';
 
 /**
  * The path as the router sees it (find-my-way decodes it with decodeURI before matching). Role and allow-list checks use
@@ -34,6 +35,8 @@ export interface GuardConfig {
   mode?: 'token' | 'accounts';
   /** Accounts mode: the account behind the request's session cookie. */
   session?: (req: FastifyRequest) => Promise<Account | undefined>;
+  /** Accounts mode: the organization token a secret is (docs/plan-wielodostepnosc.md, step 6). */
+  orgToken?: (secret: string) => OrgToken | undefined;
   /** The local beta walkthrough (CI_BETA_LOCAL=1, loopback only): `/api/dev/*` is open, like a login page. */
   devOpen?: boolean;
 }
@@ -43,6 +46,8 @@ declare module 'fastify' {
     principal: Principal | null;
     /** The logged-in person (accounts mode). */
     account: Account | null;
+    /** The organization token the request came with: it reads that organization's workspaces only. */
+    orgToken: OrgToken | null;
   }
 }
 
@@ -106,6 +111,7 @@ export function registerGuards(app: FastifyInstance, cfg: GuardConfig) {
   const origins = new Set(cfg.allowedOrigins.map((o) => o.toLowerCase().replace(/\/$/, '')));
   app.decorateRequest('principal', null);
   app.decorateRequest('account', null);
+  app.decorateRequest('orgToken', null);
   const accounts = cfg.mode === 'accounts';
 
   const checkOrigin = (req: FastifyRequest, host: string) => {
@@ -132,6 +138,12 @@ export function registerGuards(app: FastifyInstance, cfg: GuardConfig) {
       }
       if (!mutating && cfg.readToken && sameSecret(given, cfg.readToken) && requiredRole(req.method, routedPath(req.url)) === 'viewer') {
         req.principal = 'read_token';
+        return;
+      }
+      const org = isOrgToken(given) ? cfg.orgToken?.(given) : undefined;
+      if (org?.scope === 'read' && !mutating && requiredRole(req.method, routedPath(req.url)) === 'viewer') {
+        req.principal = 'org_token';
+        req.orgToken = org;
         return;
       }
       throw httpError(401, 'This token is not valid for this request.', { 'www-authenticate': 'Bearer realm="ci"' });

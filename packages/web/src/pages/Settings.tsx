@@ -7,6 +7,7 @@ import { parseFigmaFileKey } from '../components/figmaFileKey';
 import { SparkleIcon, SyncIcon } from '../components/icons';
 import { WorkspaceAdmin } from '../components/WorkspaceAdmin';
 import { Members } from '../components/Members';
+import { OrgTokens } from '../components/OrgTokens';
 import { atLeast, disabledReason } from '../lib/account';
 import { isSettingsConflict } from '../lib/settingsSave';
 import { formatDateTime } from '../lib/dates';
@@ -161,6 +162,7 @@ export function Settings() {
       </Card>
 
       {me?.user && atLeast(me.user.role, 'admin') && <Members me={me.user} toast={toast} />}
+      {me?.user && atLeast(me.user.role, 'admin') && <OrgTokens toast={toast} />}
 
       <Card title="Integrations" actions={<button className="btn sm" disabled={!!adminBlocked} title={adminBlocked} onClick={async () => setTest(await api.testConnections())}>Test connections</button>}>
         {test && (
