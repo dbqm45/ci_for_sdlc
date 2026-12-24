@@ -82,7 +82,7 @@ describe.skipIf(!url)('Postgres storage', () => {
     const c = await pool.connect();
     try {
       await c.query('begin');
-      await c.query("select set_config('ci.workspace', 'mobile', true)");
+      await c.query("select set_config('ci.organization', 'default', true), set_config('ci.workspace', 'mobile', true)");
       expect((await c.query('select value from ci_documents')).rows).toEqual([{ value: { b: 2 } }]);
       await expect(c.query("insert into ci_documents (workspace, name, value) values ('web', 'x.json', '{}')")).rejects.toThrow(/row-level security/);
       await c.query('rollback');

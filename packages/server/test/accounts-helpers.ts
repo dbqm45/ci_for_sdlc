@@ -91,3 +91,18 @@ export function allText(dir: string): string {
 
 /** The full id of the workspace opened as `asked` in an organization other than the first: the server ends it with `~…`. */
 export const markedId = (app: App, asked: string) => app.workspaces.all().find((w) => w.id.startsWith(`${asked}~`))?.id ?? asked;
+
+/** Every route from Fastify's route tree, as `METHOD /path` (HEAD and OPTIONS left out). */
+export function routesOf(tree: string): string[] {
+  const out: string[] = [];
+  const stack: string[] = [];
+  for (const line of tree.split('\n')) {
+    const m = /^((?:│ {3}| {4})*)(?:├── |└── )(\S*)(?: \(([^)]*)\))?/.exec(line);
+    if (!m) continue;
+    const depth = m[1]!.length / 4;
+    stack.length = depth;
+    stack.push(m[2]!);
+    for (const method of (m[3] ?? '').split(', ').filter((x) => x && x !== 'HEAD' && x !== 'OPTIONS')) out.push(`${method} ${stack.join('')}`);
+  }
+  return out;
+}

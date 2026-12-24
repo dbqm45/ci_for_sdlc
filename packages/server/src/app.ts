@@ -3,6 +3,7 @@ import fastifyStatic from '@fastify/static';
 import fastifySwagger from '@fastify/swagger';
 import { existsSync } from 'node:fs';
 import { APPROVE_GATE, RULES, isGatewayModel, type AiEffort, changeKeyOf, changeReadiness, mergeChangeReadiness, parseGateDecided, workspacePath, type AnalysisResult, type ChangeReadiness } from '@ci/core';
+import { Access } from './access.js';
 import { Accounts, orgMark, SESSION_COOKIE, LOGIN_COOKIE, type InvitedRole } from './accounts.js';
 import { ROLES, type Role } from './roles.js';
 import { BETA_REAL_DATA, BETA_REFERENCE, BETA_SOURCES, BetaEnrollments, CONFIRM_HOURS, applicationLimiter, betaView, entrySurveyPending, measured, statusAt, surveyStates, type BetaApplication, type BetaEnrollment } from './beta.js';
@@ -28,18 +29,19 @@ import { ORGANIZATION_PATTERN, SUITE_CONNECTIONS_PATH, SUITE_CONNECTIONS_PER_MIN
 import { actorOf, guardConfigFromEnv, httpError, notFound, registerGuards, registerProblemHandler, type GuardConfig } from './http.js';
 import { ensure, who, withoutSecret, workspaceRoutes } from './routes-workspace.js';
 import { MUTATION, NEW_WORKSPACE_ID_PATTERN, WORKSPACE_ID_PATTERN, approvalRequestBody, changeParams, errors, suiteDecisionsQuery, oauthCallbackQuery, problem, workspaceBody, workspaceDeleteBody, workspaceParams, workspaceRenameBody } from './schemas.js';
-import type { Store } from './store.js';
+import type { AuditEntry, Store } from './store.js';
 import { APP_VERSION } from './version.js';
 import pg from 'pg';
 import { migrate } from './backend.js';
-import { DEFAULT_WORKSPACE, ERASE_AFTER_DAYS, FileStorage, PgStorage, WorkspaceExistsError, WorkspaceRefusedError, Workspaces, type Workspace } from './workspaces.js';
+import { DEFAULT_WORKSPACE, ERASE_AFTER_DAYS, FileStorage, PgStorage, installationSpace, WorkspaceExistsError, WorkspaceRefusedError, Workspaces, type Storage, type Workspace } from './workspaces.js';
 
 export { awsCredentialsConfigured } from './routes-workspace.js';
 
 export interface AppOptions {
   dataDir: string;
   webDir?: string;
-  logger?: boolean;
+  /** Server log on stdout, or to a stream of your own. */
+  logger?: boolean | { stream: { write(line: string): void } };
   /** Defaults to CI_ADMIN_TOKEN. */
   adminToken?: string;
   /** Defaults to CI_READ_TOKEN. */
@@ -111,7 +113,7 @@ interface ChangePart {
  * The server. `engine` and `store` are those of the `default` workspace (F5, docs/WORKSPACES-F5-PLAN.md); the others
  * are in `workspaces`.
  */
-export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance; engine: Engine; store: Store; pdi: PdiLink; workspaces: Workspaces; accounts: Accounts; betaJob: (now?: number) => Promise<void>; usage: Usage; alerts: Alerts; settle: () => Promise<void> }> {
+export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance; storage: Storage; engine: Engine; store: Store; pdi: PdiLink; workspaces: Workspaces; accounts: Accounts; betaJob: (now?: number) => Promise<void>; usage: Usage; alerts: Alerts; settle: () => Promise<void> }> {
   const authMode = opts.authMode ?? process.env.CI_AUTH_MODE ?? 'token';
   if (authMode !== 'token' && authMode !== 'accounts') throw new Error(`CI_AUTH_MODE must be "token" or "accounts", not "${authMode}".`);
   const connect = opts.connect ?? connectConfigFromEnv();
@@ -124,7 +126,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   const app = Fastify({
     // Request lines never carry a webhook secret from the query string (T9).
     logger: opts.logger
-      ? { serializers: { req: (req: FastifyRequest) => ({ method: req.method, url: withoutSecret(req.url), host: req.host, remoteAddress: req.ip, remotePort: req.socket?.remotePort }) } }
+      ? { ...(typeof opts.logger === 'object' && opts.logger), serializers: { req: (req: FastifyRequest) => ({ method: req.method, url: withoutSecret(req.url), host: req.host, remoteAddress: req.ip, remotePort: req.socket?.remotePort }) } }
       : false,
     // Behind the hosting's load balancer (CI_TRUST_PROXY = its number of hops), req.ip is the client's address.
     trustProxy: trustProxyFrom(process.env.CI_TRUST_PROXY),
@@ -140,7 +142,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   /** The pdi changes with the stories of every workspace (F5): each workspace is analysed first. */
   const changeParts = async (): Promise<ChangePart[]> =>
     Promise.all(
-      pdiWorkspaces().map(async (w) => {
+      access.firstWorkspaces().map(async (w) => {
         const result = await ensure(w.engine);
         const prefix = (await w.store.settings()).integrations.jira.changeLabelPrefix || undefined;
         return { w, result, changes: changeReadiness(result.items, w.engine.state.context?.requirements ?? [], prefix) };
@@ -156,7 +158,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     if (problem) console.warn(`Warning — CI_DATABASE_URL: ${problem}. Fine for a local test, never in production.`);
     await migrate(pool);
   }
-  const storage = pool ? new PgStorage(pool) : new FileStorage(opts.dataDir);
+  const storage: Storage = pool ? new PgStorage(pool) : new FileStorage(opts.dataDir);
   /** Resolves when the background work (e.g. the beta job after a join, R2's wording suggestion) is done. */
   let settle: () => Promise<void> = async () => undefined;
   /** Work that must not hold a response but must finish before the server closes. */
@@ -174,7 +176,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   const aiPlatform = opts.aiPlatform !== undefined ? opts.aiPlatform || undefined : aiPlatformFrom(process.env);
   /** Set once the mailer is known: an alert to the operator when a workspace reaches its limit (T6). */
   let onAiLimit: (s: BudgetStatus) => void = () => undefined;
-  const aiBudget = aiPlatform ? new AiBudget(storage.backend('_platform'), aiPlatform.defaultLimitUsd, (s) => onAiLimit(s)) : undefined;
+  const aiBudget = aiPlatform ? new AiBudget(installationSpace(storage), aiPlatform.defaultLimitUsd, (s) => onAiLimit(s)) : undefined;
   await aiBudget?.init();
   /** Workspaces an organization other than the first may have (CI_MAX_WORKSPACES_PER_ORG, default 3; T9). */
   const maxWorkspacesPerOrg = Number(process.env.CI_MAX_WORKSPACES_PER_ORG) > 0 ? Number(process.env.CI_MAX_WORKSPACES_PER_ORG) : 3;
@@ -191,7 +193,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     w.engine.suiteModel = (effort) => modelChoiceOf(w, effort);
     /** A2b: decided A2a steps go to pdi's registry as decision.recorded, with the item's CHG from its `change:` label. */
     w.sink = async (steps) => {
-      if (!pdi.enabled || !inFirstOrg(w)) return;
+      if (!pdi.enabled || !access.isFirst(w)) return;
       const prefix = (await w.store.settings()).integrations.jira.changeLabelPrefix || undefined;
       const requirements = w.engine.state.context?.requirements ?? (await w.store.demoContext())?.requirements ?? [];
       await pdi.enqueueDecisions(steps, (key) => changeKeyOf(requirements.find((r) => r.key === key)?.labels ?? [], prefix), w.id === DEFAULT_WORKSPACE ? undefined : w.id);
@@ -200,7 +202,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     w.engine.autoCloseSink = w.sink;
     /** D5: a person's decisions and their withdrawal go to pdi's registry too, with the item's CHG. */
     w.decisionSink = async (d) => {
-      if (!pdi.enabled || !inFirstOrg(w)) return;
+      if (!pdi.enabled || !access.isFirst(w)) return;
       const prefix = (await w.store.settings()).integrations.jira.changeLabelPrefix || undefined;
       const requirements = w.engine.state.context?.requirements ?? (await w.store.demoContext())?.requirements ?? [];
       await pdi.enqueueHumanDecision(d, changeKeyOf(requirements.find((r) => r.key === d.itemKey)?.labels ?? [], prefix), w.id === DEFAULT_WORKSPACE ? undefined : w.id);
@@ -219,6 +221,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     if (pdi) await w.engine.reschedule();
   });
   await workspaces.init();
+  if (workspaces.moved.spaces) app.log.info(workspaces.moved, 'workspaces moved to their organizations in the database');
   const main = workspaces.default;
   // pdi's queue and state live with `default`; the hooks above read the link only once something happens.
   pdi = new PdiLink(main.store, { publicUrl: connect.publicUrl, ...opts.pdi });
@@ -227,14 +230,14 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   pdi.isForeign = async (id) => {
     if (!accounts.enabled) return false;
     const w = workspaces.get(id);
-    const orgId = w ? orgOf(w) : ((await workspaces.deleted()).filter((d) => d.id === id).at(-1)?.orgId ?? accounts.homeOrgId);
+    const orgId = w ? access.organizationOf(w) : ((await workspaces.deleted()).filter((d) => d.id === id).at(-1)?.orgId ?? accounts.homeOrgId);
     return orgId !== accounts.homeOrgId;
   };
 
   const suiteCfg = opts.suite ?? suiteLoginConfig();
   if (suiteCfg) checkIssuer(suiteCfg.issuer);
   // People, their roles and sessions live outside every workspace (docs/ACCOUNTS-PLAN.md).
-  const accounts = new Accounts(storage.backend('_platform'), {
+  const accounts = new Accounts(installationSpace(storage), {
     enabled: authMode === 'accounts',
     publicUrl: connect.publicUrl,
     clientId: connect.atlassian.clientId,
@@ -245,6 +248,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     suiteOrganization: suiteCfg?.organization,
   });
   if (accounts.enabled) await accounts.init();
+  const access = new Access(accounts, workspaces);
   // Only now: an analysis has to know whose workspace it is in (its decisions may go to pdi).
   for (const w of workspaces.all()) await w.engine.reschedule();
   // The connections summary for the suite console (below); a secret that is too short stops the start.
@@ -262,14 +266,14 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       : suiteCfg
         ? new SuiteModel(suiteCfg, suiteModelSettings(process.env, suiteCfg.clientId), { log: (reason) => app.log.warn(`The organization's model is unavailable: ${reason}`) })
         : undefined;
-  /** What an analysis in `w` uses: the organization's model only in the installation's suite organization (as pdiWorkspaces). */
+  /** What an analysis in `w` uses: the organization's model only in the installation's suite organization (as pdi). */
   function modelChoiceOf(w: Workspace, effort?: AiEffort): Promise<ModelChoice> {
-    if (!suiteModel || !inFirstOrg(w)) return Promise.resolve({ source: 'env' });
+    if (!suiteModel || !access.isFirst(w)) return Promise.resolve({ source: 'env' });
     return suiteModel.choice(effort);
   }
 
   // The closed beta's applications and enrollments, beside the accounts (docs/BETA-ENROLLMENT-PLAN.md).
-  const beta = new BetaEnrollments(storage.backend('_platform'), {
+  const beta = new BetaEnrollments(installationSpace(storage), {
     weeks: opts.betaWeeks ?? (Number(process.env.CI_BETA_WEEKS) || 8),
     open: opts.betaApplicationsOpen ?? process.env.CI_BETA_APPLICATIONS !== 'closed',
     pauseAfterDays: opts.betaPauseAfterDays ?? (Number(process.env.CI_BETA_PAUSE_AFTER_DAYS) || PAUSE_AFTER_DAYS),
@@ -278,7 +282,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   const betaConfirm = opts.betaConfirm ?? process.env.CI_BETA_CONFIRM !== 'off';
 
   // ------------------------------------------------------------------ usage measurement (T8, docs/BETA-PLAN.md §8)
-  const usage = new Usage(storage.backend('_platform'), {
+  const usage = new Usage(installationSpace(storage), {
     enabled: authMode === 'accounts' && process.env.CI_USAGE !== 'off',
     sink: opts.usageSink ?? (process.env.POSTHOG_API_KEY ? new PostHogSink(process.env.POSTHOG_API_KEY, process.env.POSTHOG_HOST || undefined) : undefined),
     secret: process.env.CI_USAGE_SECRET || undefined,
@@ -302,7 +306,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     if (req.principal !== 'admin_token' || !accounts.enabled) return;
     const ws = /^\/api\/w\/([^/?]+)/.exec(req.url)?.[1];
     const w = ws ? workspaces.get(decodeURIComponent(ws)) : undefined;
-    if (!w || orgOf(w) === accounts.homeOrgId) return;
+    if (!w || access.organizationOf(w) === accounts.homeOrgId) return;
     const route = `${req.method} ${req.routeOptions.url ?? req.url.split('?')[0]}`;
     const key = `${w.id} ${route}`;
     const now = Date.now();
@@ -318,23 +322,6 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   if (accounts.enabled) await beta.init();
 
   // ------------------------------------------------------------------ organizations (docs/ORGANIZATIONS-PLAN.md)
-  /** The organization a workspace belongs to; one without its own belongs to the first. Undefined in token mode. */
-  function orgOf(w: Workspace) {
-    return accounts.enabled ? (w.orgId ?? accounts.homeOrgId) : undefined;
-  }
-  /** The organization a request acts for: the person's, or the first one for a machine with a token. */
-  const orgOfReq = (req: FastifyRequest) => req.account?.orgId ?? accounts.homeOrgId;
-  /** Whether the request may see the workspace: machines and token mode see all, people only their organization's. */
-  const visible = (req: FastifyRequest, w: Workspace) =>
-    !accounts.enabled || (req.principal === 'read_token' ? orgOf(w) === accounts.homeOrgId : !req.account || orgOf(w) === req.account.orgId);
-  /** Whether the workspace is the first organization's (every one in token mode): the pdi link and the suite's model are its own. */
-  function inFirstOrg(w: Workspace) {
-    return orgOf(w) === (accounts.enabled ? accounts.homeOrgId : undefined);
-  }
-  /** The workspaces pdi's changes are made of: those of the first organization. */
-  function pdiWorkspaces() {
-    return workspaces.all().filter(inFirstOrg);
-  }
   /**
    * The id a new workspace gets for the one asked for: as it is in the first organization, with the organization's mark
    * elsewhere (docs/plan-wielodostepnosc.md, decision 9). An id another organization holds from before the marks gets one
@@ -344,29 +331,31 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     const org = accounts.enabled && orgId ? accounts.org(orgId) : undefined;
     if (!org || asked === DEFAULT_WORKSPACE) return asked;
     const taken = workspaces.get(asked);
-    return org.id === accounts.homeOrgId && (!taken || orgOf(taken) === org.id) ? asked : `${asked}~${orgMark(org)}`;
+    return org.id === accounts.homeOrgId && (!taken || access.organizationOf(taken) === org.id) ? asked : `${asked}~${orgMark(org)}`;
   }
-  /** Where the organization's own events (members, invitations, workspaces) are audited: its first workspace. */
-  const auditOf = (orgId: string | undefined) => (accounts.enabled && orgId !== accounts.homeOrgId ? workspaces.all().find((w) => orgOf(w) === orgId)?.store : undefined) ?? main.store;
+  /**
+   * What the operator does for the installation names other organizations: it is audited in the first one, where the
+   * operator works, but shown to operators only.
+   */
+  const auditInstallation = (e: AuditEntry) => main.store.audit({ ...e, installation: true });
   /** pdi belongs to the first organization: a person of another one does not see it. */
-  const pdiVisible = (req: FastifyRequest) => !accounts.enabled || !req.account || req.account.orgId === accounts.homeOrgId;
   const requirePdiVisible = (req: FastifyRequest) => {
-    if (!pdiVisible(req)) throw httpError(404, `No API route ${req.method} ${req.url.split('?')[0]}`);
+    if (!access.inFirst(req)) throw httpError(404, `No API route ${req.method} ${req.url.split('?')[0]}`);
   };
 
   /** Records a usage event of a workspace whose organization takes part in the beta and measures (T8). */
   const track = <E extends UsageEventName>(w: Workspace, event: E, props: Parameters<Usage['track']>[2] & object, userId?: string, at?: string) => {
-    const orgId = orgOf(w);
+    const orgId = access.organizationOf(w);
     if (!orgId || !usage.cfg.enabled || !measured(beta.forOrg(orgId))) return Promise.resolve();
     return usage.track(event, { orgId, workspace: w.id, userId, at }, props as never);
   };
   /** When each finding and drift event was first seen, per workspace (for `finding_shown` once and `age_hours`). */
   const seenDoc = (w: Workspace) => `usage-seen-${w.id}.json`;
-  const platform = storage.backend('_platform');
+  const platform = installationSpace(storage);
   await platform.init();
   const seenOf = async (w: Workspace) => ((await platform.read(seenDoc(w))) as Record<string, string> | undefined) ?? {};
   afterAnalysis = async (w) => {
-    const orgId = orgOf(w);
+    const orgId = access.organizationOf(w);
     const result = w.engine.state.result;
     if (!orgId || !result || !usage.cfg.enabled || !measured(beta.forOrg(orgId))) return;
     const findings = result.items.flatMap((i) => i.findings);
@@ -402,14 +391,13 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     const path = req.url.split('?')[0]!;
     try {
       if (req.method === 'POST' && /^\/api\/beta\/surveys\/[^/]+\/answers$/.test(path)) {
-        const ws = workspaces.all().find((w) => orgOf(w) === req.account!.orgId);
+        const ws = access.workspacesOf(req.account.orgId)[0];
         if (ws) await track(ws, 'survey_answered', { survey: path.split('/')[4]!.replace(/-\d+$/, '') }, req.account.userId);
         return;
       }
       const m = WS_PATH.exec(path);
       if (!m) return;
-      const w = workspaces.get(m[1] ? decodeURIComponent(m[1]) : DEFAULT_WORKSPACE);
-      if (!w) return;
+      const w = access.workspace(req, m[1] ? decodeURIComponent(m[1]) : DEFAULT_WORKSPACE);
       const items = w.engine.state.result?.items ?? [];
       const key = m[3] && decodeURIComponent(m[3]);
       const item = key ? items.find((i) => i.key === key) : undefined;
@@ -498,29 +486,26 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       alert('database_down', 'GET /api/health', { storage: storage.kind });
       reply.status(503);
     }
-    return { ok: database !== 'down', version: APP_VERSION, storage: storage.kind, database, running: main.engine.state.running, analysisFailed: !!main.engine.state.lastError };
+    // Public: with several organizations the analysis state would be one organization's, told to everyone.
+    const analysis = accounts.enabled && accounts.allOrgs().length > 1 ? {} : { running: main.engine.state.running, analysisFailed: !!main.engine.state.lastError };
+    return { ok: database !== 'down', version: APP_VERSION, storage: storage.kind, database, ...analysis };
   });
   app.get('/api/rules', async () => RULES.map(({ id, name, description, appliesTo }) => ({ id, name, description, appliesTo })));
 
   // ------------------------------------------------------------------ workspaces (F5, docs/WORKSPACES-F5-PLAN.md)
-  app.get('/api/workspaces', async (req) => workspaces.all().filter((w) => visible(req, w)).map(({ id, name }) => ({ id, name })));
-  const visibleWorkspace = (req: FastifyRequest, id: string) => {
-    const w = workspaces.get(id);
-    if (!w || !visible(req, w)) throw httpError(404, `No workspace ${id}`);
-    return w;
-  };
+  app.get('/api/workspaces', async (req) => access.workspaces(req).map(({ id, name }) => ({ id, name })));
   app.post<{ Body: { id: string; name?: string; by?: string } }>(
     '/api/workspaces',
     { schema: { summary: 'Create a workspace with its own sources, analysis and decisions', body: workspaceBody, response: errors(409, 422), ...MUTATION } },
     async (req, reply) => {
       const at = new Date().toISOString();
       try {
-        const orgId = orgOfReq(req);
+        const orgId = access.organization(req);
         // The AI limit is per workspace: a cap per organization keeps one team from multiplying it (T9).
-        if (accounts.enabled && orgId !== accounts.homeOrgId && workspaces.all().filter((x) => orgOf(x) === orgId).length >= maxWorkspacesPerOrg)
+        if (accounts.enabled && orgId !== accounts.homeOrgId && access.workspacesOf(orgId).length >= maxWorkspacesPerOrg)
           throw httpError(409, `An organization has at most ${maxWorkspacesPerOrg} workspaces in the beta. Ask the operator for more.`);
         const w = await workspaces.create(newWorkspaceId(req.body.id, orgId), req.body.name ?? req.body.id, at, accounts.enabled ? orgId : undefined);
-        await auditOf(orgId).audit({ at, kind: 'workspace', ...who(req, req.body), summary: `Workspace ${w.id} (${w.name}) created` });
+        await access.auditOf(orgId).audit({ at, kind: 'workspace', ...who(req, req.body), summary: `Workspace ${w.id} (${w.name}) created` });
         return reply.status(201).send({ id: w.id, name: w.name });
       } catch (e) {
         if (e instanceof WorkspaceExistsError) throw httpError(409, e.message);
@@ -533,10 +518,10 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     '/api/workspaces/:ws',
     { schema: { summary: 'Rename a workspace (its id and addresses stay)', params: workspaceParams, body: workspaceRenameBody, response: errors(404, 422), ...MUTATION } },
     async (req) => {
-      const before = visibleWorkspace(req, req.params.ws).name;
+      const before = access.workspace(req, req.params.ws).name;
       const at = new Date().toISOString();
       const w = await workspaces.rename(req.params.ws, req.body.name.slice(0, 100), at);
-      await auditOf(orgOfReq(req)).audit({ at, kind: 'workspace', ...who(req, req.body), summary: `Workspace ${w.id} renamed from ${before} to ${w.name}` });
+      await access.auditOf(access.organization(req)).audit({ at, kind: 'workspace', ...who(req, req.body), summary: `Workspace ${w.id} renamed from ${before} to ${w.name}` });
       return { id: w.id, name: w.name };
     },
   );
@@ -547,13 +532,13 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     { schema: { summary: `Delete a workspace: it stops, its Atlassian connection is dropped, and its data is erased after ${ERASE_AFTER_DAYS} days (until then an operator can restore it)`, params: workspaceParams, body: workspaceDeleteBody, response: errors(400, 404, 409, 422), ...MUTATION } },
     async (req) => {
       const id = req.params.ws;
-      visibleWorkspace(req, id);
+      access.workspace(req, id);
       if (id === DEFAULT_WORKSPACE) throw httpError(409, 'The default workspace cannot be deleted.');
       if (req.body.confirm !== id) throw httpError(400, `Type the workspace id (${id}) in confirm to delete it.`);
       const at = new Date().toISOString();
       try {
         const { archivedTo, eraseAfter } = await workspaces.remove(id, at);
-        await auditOf(orgOfReq(req)).audit({ at, kind: 'workspace', ...who(req, req.body), summary: `Workspace ${id} deleted; its data is erased for good on ${eraseAfter.slice(0, 10)} (until then an operator can restore it)` });
+        await access.auditOf(access.organization(req)).audit({ at, kind: 'workspace', ...who(req, req.body), summary: `Workspace ${id} deleted; its data is erased for good on ${eraseAfter.slice(0, 10)} (until then an operator can restore it)` });
         return { deleted: id, archivedTo, eraseAfter };
       } catch (e) {
         if (e instanceof WorkspaceRefusedError) throw httpError(409, e.message);
@@ -569,9 +554,9 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     async (scope) => {
       // `default` belongs to the first organization: for a person of another one it does not exist.
       scope.addHook('preHandler', async (req) => {
-        if (!visible(req, main)) throw httpError(404, `No workspace ${DEFAULT_WORKSPACE}`);
+        access.workspace(req, DEFAULT_WORKSPACE);
       });
-      await workspaceRoutes(scope, { of: () => main, connect, checkAllowed, background: inBackground });
+      await workspaceRoutes(scope, { of: (req) => access.workspace(req, DEFAULT_WORKSPACE), access, connect, checkAllowed, background: inBackground });
     },
     { prefix: '/api' },
   );
@@ -585,11 +570,9 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
         route.schema = { ...schema, params: { ...params, properties: { ...workspaceParams.properties, ...params.properties }, required: [...new Set(['ws', ...(params.required ?? [])])] } };
       });
       scope.addHook('preHandler', async (req) => {
-        const id = (req.params as { ws?: string }).ws ?? '';
-        const w = workspaces.get(id);
-        if (!w || !visible(req, w)) throw httpError(404, `No workspace ${id}`);
+        access.workspace(req, (req.params as { ws?: string }).ws ?? '');
       });
-      await workspaceRoutes(scope, { of: (req: FastifyRequest) => workspaces.get((req.params as { ws: string }).ws)!, connect, checkAllowed, background: inBackground });
+      await workspaceRoutes(scope, { of: (req) => access.workspace(req, (req.params as { ws: string }).ws), access, connect, checkAllowed, background: inBackground });
     },
     { prefix: '/api/w/:ws' },
   );
@@ -650,7 +633,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     const localInfo = local.enabled ? { local: { offsetDays: Math.round((clock!.offsetMs / 86_400_000) * 10) / 10, now: new Date().toISOString() } } : {};
     if (!a) return { mode: authMode, user: null, suiteLogin: !!suiteLogin, ...localInfo };
     const org = accounts.org(a.orgId);
-    const mine = workspaces.all().filter((w) => visible(req, w));
+    const mine = access.workspaces(req);
     return {
       mode: authMode,
       suiteLogin: !!suiteLogin,
@@ -676,23 +659,23 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   const actorRole = (req: FastifyRequest): Role => req.account?.role ?? 'owner';
   const memberParams = { type: 'object', required: ['id'], properties: { id: { type: 'string', minLength: 1, maxLength: 100 } } } as const;
 
-  app.get('/api/members', { schema: { summary: 'The people of the organization with their roles (Admin)' } }, async (req) => accounts.members(orgOfReq(req)));
+  app.get('/api/members', { schema: { summary: 'The people of the organization with their roles (Admin)' } }, async (req) => accounts.members(access.organization(req)));
 
   app.patch<{ Params: { id: string }; Body: { role: Role } }>(
     '/api/members/:id',
     { schema: { summary: "Change a person's role (Admin; only an Owner gives or takes Owner)", params: memberParams, body: { type: 'object', required: ['role'], additionalProperties: false, properties: { role: { type: 'string', enum: ROLES } } }, response: errors(403, 404, 409, 422), ...MUTATION } },
     async (req) => {
-      const orgId = orgOfReq(req);
+      const orgId = access.organization(req);
       const name = await accounts.setRole(actorRole(req), req.params.id, req.body.role, orgId);
-      await auditOf(orgId).audit({ at: new Date().toISOString(), kind: 'member', ...who(req, null), summary: `${name} is now ${req.body.role}` });
+      await access.auditOf(orgId).audit({ at: new Date().toISOString(), kind: 'member', ...who(req, null), summary: `${name} is now ${req.body.role}` });
       return accounts.members(orgId).find((m) => m.id === req.params.id);
     },
   );
 
   app.delete<{ Params: { id: string } }>('/api/members/:id', { schema: { summary: 'Remove a person and end their sessions (Admin)', params: memberParams, response: errors(403, 404, 409), ...MUTATION } }, async (req, reply) => {
-    const orgId = orgOfReq(req);
+    const orgId = access.organization(req);
     const name = await accounts.remove(actorRole(req), req.params.id, orgId);
-    await auditOf(orgId).audit({ at: new Date().toISOString(), kind: 'member', ...who(req, null), summary: `${name} removed from the organization` });
+    await access.auditOf(orgId).audit({ at: new Date().toISOString(), kind: 'member', ...who(req, null), summary: `${name} removed from the organization` });
     return reply.code(204).send();
   });
 
@@ -704,24 +687,24 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   } as const;
   const invitationSummary = (inv: { role: string; email: string }) => `Invitation as ${inv.role}${inv.email ? ` for ${inv.email}` : ''}`;
 
-  app.get('/api/invitations', { schema: { summary: 'Invitations that can still be used (Admin); never their links' } }, async (req) => accounts.openInvitations(orgOfReq(req)));
+  app.get('/api/invitations', { schema: { summary: 'Invitations that can still be used (Admin); never their links' } }, async (req) => accounts.openInvitations(access.organization(req)));
 
   app.post<{ Body: { role: InvitedRole; email?: string } }>(
     '/api/invitations',
     { schema: { summary: 'Create a one-time invitation link, valid 7 days (Admin)', body: invitationBody, response: errors(403, 422), ...MUTATION } },
     async (req, reply) => {
       const { actor, via } = who(req, null);
-      const orgId = orgOfReq(req);
+      const orgId = access.organization(req);
       const inv = await accounts.invite(actor ?? 'admin', req.body.role, req.body.email, orgId);
-      await auditOf(orgId).audit({ at: new Date().toISOString(), kind: 'member', actor, via, summary: `${invitationSummary(inv)} created` });
+      await access.auditOf(orgId).audit({ at: new Date().toISOString(), kind: 'member', actor, via, summary: `${invitationSummary(inv)} created` });
       return reply.code(201).send(inv);
     },
   );
 
   app.delete<{ Params: { id: string } }>('/api/invitations/:id', { schema: { summary: 'Revoke an invitation (Admin)', params: memberParams, response: errors(403, 404), ...MUTATION } }, async (req, reply) => {
-    const orgId = orgOfReq(req);
+    const orgId = access.organization(req);
     const inv = await accounts.revoke(req.params.id, orgId);
-    await auditOf(orgId).audit({ at: new Date().toISOString(), kind: 'member', ...who(req, null), summary: `${invitationSummary(inv)} revoked` });
+    await access.auditOf(orgId).audit({ at: new Date().toISOString(), kind: 'member', ...who(req, null), summary: `${invitationSummary(inv)} revoked` });
     return reply.code(204).send();
   });
 
@@ -738,10 +721,10 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   async function afterJoin(joined: { name: string; role: Role; orgId: string } | undefined) {
     if (!joined) return;
     const at = new Date().toISOString();
-    await auditOf(joined.orgId).audit({ at, kind: 'member', actor: joined.name, via: 'session', summary: `${joined.name} joined as ${joined.role}` });
+    await access.auditOf(joined.orgId).audit({ at, kind: 'member', actor: joined.name, via: 'session', summary: `${joined.name} joined as ${joined.role}` });
     const started = joined.role === 'owner' ? await beta.joined(joined.orgId, joined.name, at) : undefined;
     if (started) {
-      await auditOf(joined.orgId).audit({ at, kind: 'member', actor: joined.name, via: 'session', summary: `Beta started; it ends on ${started.endsAt!.slice(0, 10)}` });
+      await access.auditOf(joined.orgId).audit({ at, kind: 'member', actor: joined.name, via: 'session', summary: `Beta started; it ends on ${started.endsAt!.slice(0, 10)}` });
       // The entry survey's mail goes out now, not at the next hourly run (closing the server waits for it).
       inBackground(betaJob());
     }
@@ -832,7 +815,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     return accounts.allOrgs().map((o) => ({
       ...o,
       home: o.id === accounts.homeOrgId,
-      workspaces: workspaces.all().filter((w) => orgOf(w) === o.id).map(({ id, name }) => ({ id, name })),
+      workspaces: access.workspacesOf(o.id).map(({ id, name }) => ({ id, name })),
       members: accounts.members(o.id).length,
       invitations: accounts.openInvitations(o.id).length,
     }));
@@ -859,7 +842,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       ...(aiPlatform.defaultLimitUsd !== undefined && { defaultLimitUsd: aiPlatform.defaultLimitUsd }),
       workspaces: aiBudget.all([...ws.keys()]).map((b) => {
         const w = ws.get(b.workspace);
-        const org = w && orgOf(w);
+        const org = w && access.organizationOf(w);
         return { ...b, name: w?.name ?? b.workspace, ...(org && { orgId: org, orgName: accounts.allOrgs().find((o) => o.id === org)?.name }), ...(!w && { removed: true }) };
       }),
     };
@@ -912,7 +895,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       try {
         const at = new Date().toISOString();
         const w = await workspaces.restore(req.body.archivedAs, at);
-        await auditOf(orgOf(w)).audit({ at, kind: 'workspace', ...who(req), summary: `Workspace ${w.id} restored by the operator` });
+        await access.auditOf(access.organizationOf(w)).audit({ at, kind: 'workspace', ...who(req), summary: `Workspace ${w.id} restored by the operator` });
         return { id: w.id, name: w.name };
       } catch (e) {
         if (e instanceof WorkspaceRefusedError) throw httpError(404, e.message);
@@ -970,7 +953,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       if (req.body.confirm !== org.name) throw httpError(400, `Type the organization's name (${org.name}) in confirm to erase it.`);
       const at = new Date().toISOString();
       const by = actorOf(req) ?? 'operator';
-      const live = workspaces.all().filter((w) => orgOf(w) === org.id);
+      const live = access.workspacesOf(org.id);
       for (const w of live) await workspaces.remove(w.id, at);
       const archived = (await workspaces.deleted()).filter((d) => d.orgId === org.id);
       for (const d of archived) await eraseDeleted(d.archivedAs, at, by, 'operator');
@@ -1020,7 +1003,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     const summary = `Organization ${org.name} opened with workspace ${w.id}`;
     await w.store.audit({ at, kind: 'member', actor, via, summary: `${summary}; Owner invitation for ${invitation.email}` });
     // The first organization's record keeps no e-mail of another one: erasing that organization must leave none (T7).
-    await main.store.audit({ at, kind: 'member', actor, via, summary: `${summary}; Owner invited` });
+    await auditInstallation({ at, kind: 'member', actor, via, summary: `${summary}; Owner invited` });
     return { org, workspace: { id: w.id, name: w.name }, invitation };
   }
 
@@ -1084,7 +1067,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   const applicationStored = async (r: { enrollment?: BetaEnrollment }) => {
     if (!r.enrollment) return;
     const { org, team } = r.enrollment.application;
-    await main.store.audit({ at: r.enrollment.appliedAt, kind: 'member', actor: 'beta form', summary: `Beta application from ${org} (${team})` });
+    await auditInstallation({ at: r.enrollment.appliedAt, kind: 'member', actor: 'beta form', summary: `Beta application from ${org} (${team})` });
     mailNow(betaMails.applied(r.enrollment));
     if (operatorEmails.length) mailNow(betaMails.newApplication(r.enrollment, operatorEmails, connect.publicUrl));
   };
@@ -1151,7 +1134,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       const e = betaOfPerson(req);
       const at = new Date().toISOString();
       const saved = await beta.answer(e.id, req.params.id, { userId: req.account!.userId, name: req.account!.name }, req.body.answers, at);
-      await auditOf(e.orgId).audit({ at, kind: 'member', actor: req.account!.name, via: 'session', summary: `${SURVEYS[saved.kind].title} answered (${saved.survey})` });
+      await access.auditOf(e.orgId).audit({ at, kind: 'member', actor: req.account!.name, via: 'session', summary: `${SURVEYS[saved.kind].title} answered (${saved.survey})` });
       return reply.code(201).send({ survey: saved.survey, at: saved.at, beta: betaView(beta.forOrg(e.orgId!)!, Date.now(), pauseAfterDays) });
     },
   );
@@ -1184,7 +1167,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       const { actor, via } = who(req, null);
       const at = new Date().toISOString();
       const enrollment = await beta.approve(e.id, { orgId: opened.org.id, workspace: opened.workspace.id, invitationId: opened.invitation.id, by: actor ?? 'operator', at });
-      await main.store.audit({ at, kind: 'member', actor, via, summary: `Beta application from ${e.application.org} approved` });
+      await auditInstallation({ at, kind: 'member', actor, via, summary: `Beta application from ${e.application.org} approved` });
       mailNow(betaMails.invited(enrollment, opened.invitation.link, beta.cfg.weeks));
       return reply.code(201).send({ enrollment, ...opened });
     },
@@ -1206,7 +1189,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       const { actor, via } = who(req, null);
       const at = new Date().toISOString();
       const e = await beta.reject(req.params.id, { by: actor ?? 'operator', at, note: req.body?.note?.trim() || undefined });
-      await main.store.audit({ at, kind: 'member', actor, via, summary: `Beta application from ${e.application.org} rejected` });
+      await auditInstallation({ at, kind: 'member', actor, via, summary: `Beta application from ${e.application.org} rejected` });
       return e;
     },
   );
@@ -1223,7 +1206,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       const invitation = await accounts.invite(actor ?? 'operator', 'owner', e.application.contactEmail, e.orgId);
       const at = new Date().toISOString();
       const enrollment = await beta.reinvite(e.id, { invitationId: invitation.id, by: actor ?? 'operator', at });
-      await main.store.audit({ at, kind: 'member', actor, via, summary: `Beta invitation for ${e.application.org} sent again` });
+      await auditInstallation({ at, kind: 'member', actor, via, summary: `Beta invitation for ${e.application.org} sent again` });
       mailNow(betaMails.invited(enrollment, invitation.link, beta.cfg.weeks));
       return { enrollment, invitation };
     },
@@ -1241,7 +1224,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       const { actor, via } = who(req, null);
       const at = new Date().toISOString();
       const e = await beta.extend(req.params.id, { days: req.body.days, by: actor ?? 'operator', at, reason: req.body.reason?.trim() || undefined });
-      await main.store.audit({ at, kind: 'member', actor, via, summary: `Beta of ${e.application.org} extended to ${e.endsAt!.slice(0, 10)}` });
+      await auditInstallation({ at, kind: 'member', actor, via, summary: `Beta of ${e.application.org} extended to ${e.endsAt!.slice(0, 10)}` });
       await betaJob();
       return { ...beta.forOrg(e.orgId!)!, ...betaView(beta.forOrg(e.orgId!)!, Date.now(), pauseAfterDays) };
     },
@@ -1256,7 +1239,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       const { actor, via } = who(req, null);
       const at = new Date().toISOString();
       const e = await beta.grace(req.params.id, { days: req.body.days, by: actor ?? 'operator', at, reason: req.body.reason?.trim() || undefined });
-      await main.store.audit({ at, kind: 'member', actor, via, summary: `Beta of ${e.application.org}: no pause before ${e.graceUntil!.slice(0, 10)}` });
+      await auditInstallation({ at, kind: 'member', actor, via, summary: `Beta of ${e.application.org}: no pause before ${e.graceUntil!.slice(0, 10)}` });
       await betaJob();
       return { ...beta.forOrg(e.orgId!)!, ...betaView(beta.forOrg(e.orgId!)!, Date.now(), pauseAfterDays) };
     },
@@ -1272,8 +1255,8 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
             operatorEmails,
             publicUrl: connect.publicUrl,
             pauseAfterDays,
-            workspacesOf: (orgId) => workspaces.all().filter((w) => orgOf(w) === orgId),
-            audit: async (orgId, summary, at) => auditOf(orgId).audit({ at, kind: 'member', actor: 'beta job', summary }),
+            workspacesOf: (orgId) => access.workspacesOf(orgId),
+            audit: async (orgId, summary, at) => access.auditOf(orgId).audit({ at, kind: 'member', actor: 'beta job', summary }),
             log: (o, msg) => app.log.warn(o, msg),
           },
           now,
@@ -1336,7 +1319,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       if (!req.account) throw httpError(404, 'Your organization does not take part in the beta.');
       const at = new Date().toISOString();
       const e = await beta.setMeasurement(req.account.orgId, req.body.on, { by: req.account.name, at });
-      await auditOf(e.orgId).audit({ at, kind: 'settings', actor: req.account.name, via: 'session', summary: `Beta usage measurement switched ${req.body.on ? 'on' : 'off'}` });
+      await access.auditOf(e.orgId).audit({ at, kind: 'settings', actor: req.account.name, via: 'session', summary: `Beta usage measurement switched ${req.body.on ? 'on' : 'off'}` });
       return { measurement: e.measurement !== false };
     },
   );
@@ -1505,7 +1488,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       // workspaces (all of them in token mode). Any other alias gets no connections, not an error.
       if (!suiteCfg || organization !== suiteCfg.organization) return summary;
       const serverFiles = authMode !== 'accounts';
-      const sources = await Promise.all(pdiWorkspaces().map((w) => readWorkspaceSources(w, connect.mode)));
+      const sources = await Promise.all(access.firstWorkspaces().map((w) => readWorkspaceSources(w, connect.mode)));
       summary.connections = summarizeConnections(sources.map((s) => placesOf(s)), toolsUsed(serverFiles));
       return summary;
     },
@@ -1536,7 +1519,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       if (!new RegExp(WORKSPACE_ID_PATTERN).test(workspace)) throw httpError(400, 'workspace must be a workspace id such as mobile.');
       if (key.length > 64 || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(key)) throw httpError(400, 'key must be a work item key such as PAY-123.');
       reply.header('cache-control', 'no-store');
-      const w = organization === suiteCfg.organization ? pdiWorkspaces().find((x) => x.id === workspace) : undefined;
+      const w = organization === suiteCfg.organization ? access.firstWorkspaces().find((x) => x.id === workspace) : undefined;
       if (!w) throw httpError(404, `No workspace ${workspace} in the suite organization ${organization}.`);
       try {
         if (!w.engine.state.context) await ensure(w.engine);
@@ -1645,5 +1628,5 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       await usage.idle().catch(() => undefined);
       await pool.end();
     });
-  return { app, engine: main.engine, store: main.store, pdi, workspaces, accounts, betaJob, usage, alerts, settle: () => settle() };
+  return { app, storage, engine: main.engine, store: main.store, pdi, workspaces, accounts, betaJob, usage, alerts, settle: () => settle() };
 }

@@ -112,35 +112,80 @@ export class FileBackend implements Backend {
   }
 }
 
+/** A workspace's files asked for in another organization's scope: nothing is there, and nothing can be written. */
+export class ForeignBackend implements Backend {
+  constructor(private readonly workspace: string) {}
+  private refuse(): never {
+    throw new Error(`Workspace ${this.workspace} is not this organization's`);
+  }
+  async init() {}
+  async read() {
+    return undefined;
+  }
+  async write() {
+    this.refuse();
+  }
+  async append() {
+    this.refuse();
+  }
+  async tail() {
+    return [];
+  }
+  async names() {
+    return { documents: [], logs: [] };
+  }
+  async remove() {}
+  async dropEntries() {
+    return 0;
+  }
+  async erase() {}
+}
+
+/** Where the rows of the installation's first organization are, whatever its id (`Org.id`); others are under their id. */
+export const DEFAULT_ORGANIZATION = 'default';
+
+/** What a statement may see: one workspace of one organization. */
+export interface Scope {
+  organization: string;
+  workspace: string;
+}
+
 /**
- * Postgres: `ci_documents (workspace, name, value jsonb)` and `ci_log_entries (workspace, log, value jsonb)`. Every
- * statement runs in a transaction that sets `ci.workspace`, which the row-level security policies check, so a
- * workspace never reads another's rows (with a role that is not a superuser and does not bypass RLS).
+ * Postgres: `ci_documents (organization, workspace, name, value jsonb)` and `ci_log_entries (organization, workspace,
+ * log, value jsonb)`. Every statement runs in a transaction that sets `ci.organization` and `ci.workspace`, which the
+ * row-level security policies check, so a workspace never reads another's rows, nor its own id's rows of another
+ * organization (with a role that is not a superuser and does not bypass RLS).
  */
 export class PgBackend implements Backend {
+  private readonly scope: Scope;
+
   constructor(
     private readonly pool: Pool,
     readonly workspace: string,
-  ) {}
+    organization = DEFAULT_ORGANIZATION,
+  ) {
+    this.scope = { organization, workspace };
+  }
 
   async init() {}
 
-  /** Runs `fn` in a transaction scoped to this workspace. */
-  private async scoped<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
-    return inWorkspace(this.pool, this.workspace, fn);
+  /** Runs `fn` in a transaction scoped to this workspace; `$1` and `$2` of its queries are the scope. */
+  private async scoped<T>(fn: (c: PoolClient, own: [string, string]) => Promise<T>): Promise<T> {
+    return inScope(this.pool, this.scope, (c) => fn(c, [this.scope.organization, this.scope.workspace]));
   }
 
   async read(name: string) {
-    return this.scoped(async (c) => {
-      const r = await c.query<{ value: unknown }>('select value from ci_documents where workspace = $1 and name = $2', [this.workspace, name]);
+    return this.scoped(async (c, own) => {
+      const r = await c.query<{ value: unknown }>(`select value from ci_documents where ${OWN} and name = $3`, [...own, name]);
       return r.rows[0]?.value;
     });
   }
 
   async write(name: string, value: unknown) {
-    await this.scoped((c) =>
-      c.query('insert into ci_documents (workspace, name, value) values ($1, $2, $3) on conflict (workspace, name) do update set value = excluded.value, updated_at = now()', [
-        this.workspace,
+    // A row of the same workspace and name in another organization is not updated: row-level security refuses.
+    await this.scoped((c, own) =>
+      c.query('insert into ci_documents (organization, workspace, name, value) values ($1, $2, $3, $4) on conflict (workspace, name) do update set value = excluded.value, updated_at = now()', [
+        ...own,
         name,
         JSON.stringify(value),
       ]),
@@ -148,46 +193,49 @@ export class PgBackend implements Backend {
   }
 
   async append(log: string, entry: unknown) {
-    await this.scoped((c) => c.query('insert into ci_log_entries (workspace, log, value) values ($1, $2, $3)', [this.workspace, log, JSON.stringify(entry)]));
+    await this.scoped((c, own) => c.query('insert into ci_log_entries (organization, workspace, log, value) values ($1, $2, $3, $4)', [...own, log, JSON.stringify(entry)]));
   }
 
   async tail(log: string, limit: number) {
-    return this.scoped(async (c) => {
-      const r = await c.query<{ value: unknown }>('select value from (select id, value from ci_log_entries where workspace = $1 and log = $2 order by id desc limit $3) t order by id', [this.workspace, log, limit]);
+    return this.scoped(async (c, own) => {
+      const r = await c.query<{ value: unknown }>(`select value from (select id, value from ci_log_entries where ${OWN} and log = $3 order by id desc limit $4) t order by id`, [...own, log, limit]);
       return r.rows.map((x) => x.value);
     });
   }
 
   async names() {
-    return this.scoped(async (c) => {
-      const d = await c.query<{ name: string }>('select name from ci_documents where workspace = $1 order by name', [this.workspace]);
-      const l = await c.query<{ log: string }>('select distinct log from ci_log_entries where workspace = $1 order by log', [this.workspace]);
+    return this.scoped(async (c, own) => {
+      const d = await c.query<{ name: string }>(`select name from ci_documents where ${OWN} order by name`, own);
+      const l = await c.query<{ log: string }>(`select distinct log from ci_log_entries where ${OWN} order by log`, own);
       return { documents: d.rows.map((x) => x.name), logs: l.rows.map((x) => x.log) };
     });
   }
 
   async remove(name: string) {
-    await this.scoped((c) => c.query('delete from ci_documents where workspace = $1 and name = $2', [this.workspace, name]));
+    await this.scoped((c, own) => c.query(`delete from ci_documents where ${OWN} and name = $3`, [...own, name]));
   }
 
   async dropEntries(log: string, match: Record<string, string>) {
-    return this.scoped(async (c) => (await c.query('delete from ci_log_entries where workspace = $1 and log = $2 and value @> $3::jsonb', [this.workspace, log, JSON.stringify(match)])).rowCount ?? 0);
+    return this.scoped(async (c, own) => (await c.query(`delete from ci_log_entries where ${OWN} and log = $3 and value @> $4::jsonb`, [...own, log, JSON.stringify(match)])).rowCount ?? 0);
   }
 
   async erase() {
-    await this.scoped(async (c) => {
-      await c.query('delete from ci_documents where workspace = $1', [this.workspace]);
-      await c.query('delete from ci_log_entries where workspace = $1', [this.workspace]);
+    await this.scoped(async (c, own) => {
+      await c.query(`delete from ci_documents where ${OWN}`, own);
+      await c.query(`delete from ci_log_entries where ${OWN}`, own);
     });
   }
 }
 
-/** A transaction with `ci.workspace` set to `workspace` for the row-level security policies. */
-export async function inWorkspace<T>(pool: Pool, workspace: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
+const OWN = 'organization = $1 and workspace = $2';
+const setScope = (c: PoolClient, s: Scope) => c.query("select set_config('ci.organization', $1, true), set_config('ci.workspace', $2, true)", [s.organization, s.workspace]);
+
+/** A transaction with `ci.organization` and `ci.workspace` set for the row-level security policies. */
+export async function inScope<T>(pool: Pool, scope: Scope, fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const c = await pool.connect();
   try {
     await c.query('begin');
-    await c.query("select set_config('ci.workspace', $1, true)", [workspace]);
+    await setScope(c, scope);
     const out = await fn(c);
     await c.query('commit');
     return out;
@@ -229,6 +277,18 @@ export const MIGRATIONS: readonly string[] = [
    create policy ci_log_entries_workspace on ci_log_entries
      using (workspace = current_setting('ci.workspace', true))
      with check (workspace = current_setting('ci.workspace', true));`,
+  // Organizations (docs/plan-wielodostepnosc.md, step 3). Every row is the first organization's until the server
+  // moves the other ones' (`assignSpaces`). Undone by sql/rollback-organizations.sql.
+  `alter table ci_documents add column organization text not null default '${DEFAULT_ORGANIZATION}';
+   alter table ci_log_entries add column organization text not null default '${DEFAULT_ORGANIZATION}';
+   drop policy ci_documents_workspace on ci_documents;
+   drop policy ci_log_entries_workspace on ci_log_entries;
+   create policy ci_documents_scope on ci_documents
+     using (organization = current_setting('ci.organization', true) and workspace = current_setting('ci.workspace', true))
+     with check (organization = current_setting('ci.organization', true) and workspace = current_setting('ci.workspace', true));
+   create policy ci_log_entries_scope on ci_log_entries
+     using (organization = current_setting('ci.organization', true) and workspace = current_setting('ci.workspace', true))
+     with check (organization = current_setting('ci.organization', true) and workspace = current_setting('ci.workspace', true));`,
 ];
 
 const MIGRATION_LOCK = 7_431_205;
@@ -262,15 +322,21 @@ export async function migrate(pool: Pool): Promise<number> {
   }
 }
 
-/** Moves a deleted workspace's rows aside under a new workspace name (`deleted:<id>-<time>`); nothing is erased. */
-export async function archiveWorkspace(pool: Pool, workspace: string, archivedAs: string) {
-  // Rows move from one workspace to another, which the per-workspace policy forbids in one statement: they are taken
-  // under the old name and written under the new one, in one transaction, so a failure leaves them where they were.
-  await inWorkspace(pool, workspace, async (c) => {
-    const docs = (await c.query<{ name: string; value: unknown }>('delete from ci_documents where workspace = $1 returning name, value', [workspace])).rows;
-    const logs = (await c.query<{ log: string; value: unknown; at: Date }>('with d as (delete from ci_log_entries where workspace = $1 returning id, log, value, at) select log, value, at from d order by id', [workspace])).rows;
-    await c.query("select set_config('ci.workspace', $1, true)", [archivedAs]);
-    for (const d of docs) await c.query('insert into ci_documents (workspace, name, value) values ($1, $2, $3)', [archivedAs, d.name, JSON.stringify(d.value)]);
-    for (const l of logs) await c.query('insert into ci_log_entries (workspace, log, value, at) values ($1, $2, $3, $4)', [archivedAs, l.log, JSON.stringify(l.value), l.at]);
+/** Moves the rows of one scope to another (a workspace deleted, restored or given to its organization); returns how many. */
+export async function moveRows(pool: Pool, from: Scope, to: Scope): Promise<{ documents: number; entries: number }> {
+  // Rows move from one scope to another, which the policies forbid in one statement: they are taken under the old scope
+  // and written under the new one, in one transaction, so a failure leaves them where they were.
+  return inScope(pool, from, async (c) => {
+    const own = [from.organization, from.workspace];
+    // As text, so that a time keeps its microseconds and a value its numbers.
+    const docs = (await c.query<{ name: string; value: string; at: string }>(`delete from ci_documents where ${OWN} returning name, value::text as value, updated_at::text as at`, own)).rows;
+    const logs = (await c.query<{ log: string; value: string; at: string }>(`with d as (delete from ci_log_entries where ${OWN} returning id, log, value, at) select log, value::text as value, at::text as at from d order by id`, own)).rows;
+    if (!docs.length && !logs.length) return { documents: 0, entries: 0 };
+    await setScope(c, to);
+    const columns = (names: string[], list: { value: string; at: string }[]) => [to.organization, to.workspace, names, list.map((x) => x.value), list.map((x) => x.at)];
+    const moved = 'from unnest($3::text[], $4::text[], $5::text[]) with ordinality as x(name, value, at, n) order by n';
+    await c.query(`insert into ci_documents (organization, workspace, name, value, updated_at) select $1, $2, name, value::jsonb, at::timestamptz ${moved}`, columns(docs.map((d) => d.name), docs));
+    await c.query(`insert into ci_log_entries (organization, workspace, log, value, at) select $1, $2, name, value::jsonb, at::timestamptz ${moved}`, columns(logs.map((l) => l.log), logs));
+    return { documents: docs.length, entries: logs.length };
   });
 }

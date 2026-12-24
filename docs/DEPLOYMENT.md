@@ -287,8 +287,17 @@ Cel: o awarii dowiadujesz się przed zespołem. Trzy warstwy, wszystkie w darmow
 
 ## 4. Codzienna obsługa
 - **Nowa wersja:** merge do `main` → testy → Render wdraża sam (*Deploys*).
-- **Cofnięcie:** Render → *Deploys* → poprzednie wdrożenie → *Rollback*. Migracje są tylko dodające, więc poprzednia
-  wersja działa na nowszym schemacie.
+- **Cofnięcie:** Render → *Deploys* → poprzednie wdrożenie → *Rollback*. Poprzednia wersja działa na nowszym
+  schemacie, z jednym wyjątkiem: wersja sprzed kolumny `organization` (krok 3 z
+  [`plan-wielodostepnosc.md`](plan-wielodostepnosc.md)) nie widzi w takiej bazie nic i nie może nic zapisać. Wtedy
+  najpierw zatrzymaj aplikację i uruchom skrypt cofnięcia rolą aplikacji, dopiero potem włącz poprzednią wersję:
+
+  ```bash
+  psql "$CI_DATABASE_URL" -v ON_ERROR_STOP=1 -f packages/server/sql/rollback-organizations.sql
+  ```
+
+  Skrypt nie usuwa wierszy, a ponowna aktualizacja przypisuje je organizacjom od nowa. Z tego samego powodu przy tej
+  aktualizacji stara i nowa wersja nie powinny działać naraz: stara przestaje widzieć dane, gdy nowa zmieni schemat.
 - **Logi:** Render → *Logs* (linie JSON; nigdy treść historyjek ani linki zaproszeń).
 - **Zmiana sekretu:** Render → *Environment*; zapis restartuje usługę.
 - **Limit AI zespołu:** `#/operator` → *AI limits*.
@@ -309,6 +318,7 @@ Cel: o awarii dowiadujesz się przed zespołem. Trzy warstwy, wszystkie w darmow
 | „AI paused: … monthly AI limit” | przestrzeń wyczerpała limit — podnieś go na `#/operator` albo poczekaj do 1. dnia miesiąca |
 | `quorum-backup` nieudany | log zadania podaje kod S3; najczęściej Object Lock wyłączony albo zły klucz/endpoint |
 | Mail „[Quorum] Server error: …” | otwórz *Logs*, szukaj `requestId` z maila; powtarzające się → zgłoś (z requestId) |
+| Po cofnięciu wersji aplikacja wygląda na pustą, log: `row-level security policy` | poprzednia wersja działa na nowszym schemacie bazy; dane są całe — uruchom skrypt z punktu *Cofnięcie* (sekcja 4) |
 | `/api/health` → 503, `"database":"down"` | baza nie odpowiada: `quorum-db` w Render (status, *Metrics*); Render może też restartować usługę |
 
 ## 6. Jak to działa (tło)

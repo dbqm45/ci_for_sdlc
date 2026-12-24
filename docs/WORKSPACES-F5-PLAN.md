@@ -70,10 +70,11 @@ Decyzje właściciela: **dokumenty jsonb** (nie pełny schemat relacyjny — ta 
   `ci_documents (workspace, name, value jsonb)`, `ci_log_entries (workspace, log, value jsonb)`. Row-level security
   (włączone i wymuszone) po `current_setting('ci.workspace')`, ustawianym w każdej transakcji: zapytanie bez
   przestrzeni nie widzi nic, a zapis do cudzej przestrzeni jest odrzucany. Rola aplikacji nie może być
-  superużytkownikiem ani mieć `BYPASSRLS`.
+  superużytkownikiem ani mieć `BYPASSRLS`. Migracja 2 dodaje kolumnę `organization`, a polityki sprawdzają też
+  `ci.organization` ([`plan-wielodostepnosc.md`](plan-wielodostepnosc.md), krok 3).
 - Przestrzenie: `FileStorage` / `PgStorage`; usunięta przestrzeń w bazie dostaje nazwę `deleted:<id>-<czas>`
   (jedna transakcja, nic nie jest kasowane).
-- `npm run db:import` kopiuje `CI_DATA_DIR` (`default` i przestrzenie z `workspaces.json`) do bazy: dokumenty bez
+- `npm run db:import` kopiuje `CI_DATA_DIR` (`default`, przestrzenie z `workspaces.json`, konta i organizacje z `_platform`) do bazy: dokumenty bez
   zmian (zaszyfrowane zostają zaszyfrowane), logi w kolejności; przestrzeń, która ma już dane w bazie, jest
   odrzucana (bez podwójnego audytu). Pliki zostają.
 - `GET /api/health` mówi `storage: files | postgres`.

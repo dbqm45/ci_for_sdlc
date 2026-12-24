@@ -96,6 +96,8 @@ export interface AuditEntry {
   via?: Principal;
   summary: string;
   details?: unknown;
+  /** The operator's work for the installation (other organizations, beta applications): shown to operators only. */
+  installation?: true;
 }
 
 export interface HistoryPoint {

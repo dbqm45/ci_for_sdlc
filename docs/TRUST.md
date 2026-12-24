@@ -35,9 +35,10 @@ Pełna lista podprzetwarzających jest w umowie powierzenia (DPA).
   zaszyfrowany (AES-256-GCM). Bez klucza usługi baza i kopie zawierają tylko szyfrogram. Usługa nie wystartuje na
   produkcji bez klucza. Tokeny połączeń z Atlassianem są szyfrowane zawsze.
 - **Szyfrowanie w drodze:** HTTPS z HSTS; połączenia z Atlassianem, Bedrockiem i B2 też po TLS.
-- **Oddzielenie firm:** każda przestrzeń ma osobne wiersze w bazie chronione przez zabezpieczenie na poziomie wierszy
-  (RLS) — zapytanie jednej przestrzeni nie zwróci cudzych wierszy nawet przy błędzie w kodzie. Osoby widzą tylko
-  przestrzenie swojej organizacji; sprawdzają to testy.
+- **Oddzielenie firm:** każdy wiersz w bazie należy do jednej organizacji i jednej przestrzeni, a chroni go
+  zabezpieczenie na poziomie wierszy (RLS) — zapytanie w zakresie jednej firmy nie zwróci wierszy innej nawet przy
+  błędzie w kodzie. Osoby widzą tylko przestrzenie swojej organizacji. Pilnuje tego test w CI: dwie firmy z tymi samymi
+  nazwami i kluczami, każda trasa aplikacji.
 - **Dostęp osób:** logowanie kontem Atlassian; role Owner / Admin / Member / Viewer; sesja tylko jako skrót w bazie,
   wygasa po 12 godzinach bezczynności lub 7 dniach.
 - **Zabezpieczenia aplikacji:** ścisła polityka treści (CSP), ochrona przed CSRF i DNS rebinding, limit zapytań na
