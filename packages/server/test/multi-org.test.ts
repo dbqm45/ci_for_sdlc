@@ -253,5 +253,10 @@ describe('decisions and the pdi link', () => {
     await app.pdi.deliver();
     expect(sent.map((e) => e.id)).toEqual(['evt-own', 'evt-gone']);
     expect((await app.store.pdiOutbox()).map((e) => e.event.id), 'kept for the queue of its own organization (step 5)').toEqual(['evt-other']);
+    await restart({ pdi: { eventsUrl: 'https://pdi.example.com', secret: 'shared-with-pdi', fetch: pdiFetch } });
+    expect(await app.store.pdiOutbox(), 'moved out of the first organization at startup').toEqual([]);
+    expect((await app.workspaces.get(workspace)!.store.pdiOutbox()).map((e) => e.event.id), "in its own organization's store").toEqual(['evt-other']);
+    await app.pdi.deliver();
+    expect(sent.map((e) => e.id), 'and still not sent').toEqual(['evt-own', 'evt-gone']);
   });
 });

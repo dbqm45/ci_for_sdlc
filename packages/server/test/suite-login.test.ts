@@ -1,4 +1,6 @@
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SUITE_CALLBACK_PATH, SUITE_LOGIN_COOKIE, suiteClaims, type SuiteLoginConfig } from '../src/suite-login.js';
 import type { SuiteApps } from '../src/suite-apps.js';
@@ -303,6 +305,29 @@ describe('login through the suite identity service', () => {
     expect(asked).toEqual([['acme', 'f1d2c3b4-0000-4000-8000-0000000000c1']]);
     answer = null;
     expect((await running.app.inject({ method: 'GET', url: '/api/suite/apps', headers: { cookie: session! } })).json()).toEqual({ apps: null });
+  });
+
+  it("SL-14: the app switcher asks for the applications of the session's organization, by its alias", async () => {
+    const fake = fakeSuite();
+    const asked: [string, string][] = [];
+    const sub = 'f1d2c3b4-0000-4000-8000-0000000000c2';
+    const suiteApps = { forPerson: async (o: string, s: string) => (asked.push([o, s]), { organization: o, applications: [] }) } as unknown as SuiteApps;
+    running = await startAccounts(dir, { suite, suiteApps });
+    fake.state.claims = person(['admin'], ['acme'], sub);
+    const { session } = await suiteLogin(running.app, fake);
+    const beta = await running.accounts.createOrg('Beta');
+    await running.app.close();
+    const doc = (name: string) => join(dir, 'workspaces', '_platform', name);
+    const read = (name: string) => JSON.parse(readFileSync(doc(name), 'utf8')) as Record<string, unknown>[];
+    writeFileSync(doc('orgs.json'), JSON.stringify(read('orgs.json').map((o) => (o.id === beta.id ? { ...o, suite: 'beta' } : o))));
+    const memberships = read('memberships.json');
+    writeFileSync(doc('memberships.json'), JSON.stringify([...memberships, { ...memberships[0], orgId: beta.id }]));
+    writeFileSync(doc('sessions.json'), JSON.stringify(read('sessions.json').map((x) => ({ ...x, orgId: beta.id }))));
+    running = await startAccounts(dir, { suite, suiteApps });
+    const res = await running.app.inject({ method: 'GET', url: '/api/suite/apps', headers: { cookie: session! } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ organization: 'beta', current: 'di-definition' });
+    expect(asked).toEqual([['beta', sub]]);
   });
 
   it('SL-13: a person who logged in with Atlassian gets no menu, and the identity service is not asked', async () => {

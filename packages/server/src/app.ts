@@ -251,6 +251,36 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   });
   if (accounts.enabled) await accounts.init();
   const access = new Access(accounts, workspaces);
+  if (accounts.enabled) await moveForeignOutbox();
+  /**
+   * Step 5 of docs/plan-wielodostepnosc.md: what another organization queued in the first one's pdi outbox (before
+   * 0.3.0) moves to the store of that organization's first workspace, where it stays unsent until its own pdi link
+   * (step 9). Copied before it is removed, so a stop in between leaves a copy, never a loss; an organization with no
+   * workspace left keeps its entries where they are, still neither sent nor shown (`pdi.isForeign`).
+   */
+  async function moveForeignOutbox() {
+    const deleted = await workspaces.deleted();
+    const orgOf = (id: string) => {
+      const w = workspaces.get(id);
+      return w ? access.organizationOf(w) : (deleted.filter((d) => d.id === id).at(-1)?.orgId ?? accounts.homeOrgId);
+    };
+    const moving = new Map<Store, string[]>();
+    for (const e of await main.store.pdiOutbox()) {
+      const orgId = e.workspace && orgOf(e.workspace);
+      if (!orgId || orgId === accounts.homeOrgId) continue;
+      const target = access.workspacesOf(orgId)[0]?.store;
+      if (target) moving.set(target, [...(moving.get(target) ?? []), e.event.id]);
+    }
+    if (!moving.size) return;
+    const all = await main.store.pdiOutbox();
+    for (const [target, ids] of moving) {
+      const entries = all.filter((e) => ids.includes(e.event.id));
+      await target.updatePdiOutbox((own) => [...own, ...entries.filter((e) => !own.some((o) => o.event.id === e.event.id))]);
+    }
+    const moved = new Set([...moving.values()].flat());
+    await main.store.updatePdiOutbox((own) => own.filter((e) => !moved.has(e.event.id)));
+    app.log.info(`Moved ${moved.size} pdi event(s) of other organizations out of the first organization's outbox.`);
+  }
   // Only now: an analysis has to know whose workspace it is in (its decisions may go to pdi).
   for (const w of workspaces.all()) await w.engine.reschedule();
   // The connections summary for the suite console (below); a secret that is too short stops the start.
@@ -269,9 +299,19 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
         ? new SuiteModel(suiteCfg, suiteModelSettings(process.env, suiteCfg.clientId), { log: (reason) => app.log.warn(`The organization's model is unavailable: ${reason}`) })
         : undefined;
   /** What an analysis in `w` uses: the organization's model only in the installation's suite organization (as pdi). */
+  /**
+   * The suite alias of organization `orgId` (step 5 of docs/plan-wielodostepnosc.md): CI_SUITE_ORGANIZATION for the
+   * first organization, as before, and the alias given to another organization; none for one outside the suite.
+   */
+  function suiteAliasOf(orgId: string | undefined, own: string | undefined): string | undefined {
+    if (!accounts.enabled || orgId === accounts.homeOrgId) return own;
+    return orgId ? accounts.org(orgId)?.suite : undefined;
+  }
+  /** Each organization's own model connection; one outside the suite uses the installation's settings, as before. */
   function modelChoiceOf(w: Workspace, effort?: AiEffort): Promise<ModelChoice> {
-    if (!suiteModel || !access.isFirst(w)) return Promise.resolve({ source: 'env' });
-    return suiteModel.choice(effort);
+    const alias = suiteModel && suiteAliasOf(access.organizationOf(w), suiteModel.organization);
+    if (!suiteModel || !alias) return Promise.resolve({ source: 'env' });
+    return suiteModel.forOrganization(alias).choice(effort);
   }
 
   // The closed beta's applications and enrollments, beside the accounts (docs/BETA-ENROLLMENT-PLAN.md).
@@ -619,13 +659,14 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   });
 
   // The suite's app switcher (di-contract 0.38.0, web components/SuiteSwitcher.tsx): for a person who logged in through
-  // the suite, the applications of the installation's suite organization (CI_SUITE_ORGANIZATION) from the identity
+  // the suite, the applications of their session organization's suite alias (CI_SUITE_ORGANIZATION for the first) from the identity
   // service. Anyone else, or the identity service unavailable: `{ apps: null }`, and the page shows no menu.
   app.get('/api/suite/apps', { schema: { summary: 'The suite applications of the logged-in person, for the app switcher' } }, async (req, reply) => {
     reply.header('cache-control', 'no-store');
     const a = req.account; // the guard already refused a stranger; a token holder is no suite person
-    if (!a || !suiteApps || !suiteCfg || !a.suiteSub || a.orgId !== accounts.homeOrgId) return { apps: null };
-    const list = await suiteApps.forPerson(suiteCfg.organization, a.suiteSub);
+    const alias = a && suiteCfg && suiteAliasOf(a.orgId, suiteCfg.organization);
+    if (!a || !suiteApps || !suiteCfg || !a.suiteSub || !alias) return { apps: null };
+    const list = await suiteApps.forPerson(alias, a.suiteSub);
     if (!list) return { apps: null };
     return { organization: list.organization, current: suiteCfg.clientId, apps: list.applications };
   });
@@ -1549,9 +1590,15 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
   // MACHINE_READS and MACHINE_POSTS), signed by the console with CI_SUITE_MODEL_SECRET over the method, the path with its query and the
   // raw body; without the secret they do not exist. Only the installation's suite organization; nothing is stored.
   const suiteModelAllowed = applicationLimiter(SUITE_MODEL_PER_MINUTE, 60_000);
-  /** The installation's own AI (the platform's model, or a provider key), for the status when the organization set none. */
-  const ownAi = (): { model?: string } | undefined =>
-    aiPlatform ? { model: aiPlatform.provider.model } : ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'AZURE_OPENAI_API_KEY', 'CUSTOM_AI_API_KEY'].some((k) => process.env[k]) ? {} : undefined;
+  /**
+   * The installation's own AI (the platform's model, or a provider key), for the status when the organization set none.
+   * The provider keys serve the first organization only (decision 7), so another organization sees just the platform's.
+   */
+  const ownAi = (own: boolean): { model?: string } | undefined =>
+    aiPlatform ? { model: aiPlatform.provider.model } : own && ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'AZURE_OPENAI_API_KEY', 'CUSTOM_AI_API_KEY'].some((k) => process.env[k]) ? {} : undefined;
+  /** The suite organizations this installation serves: its own and those of its other organizations. */
+  const servedAliases = (): Set<string> =>
+    new Set([suiteModel?.organization, ...(accounts.enabled ? accounts.allOrgs().filter((o) => o.id !== accounts.homeOrgId).map((o) => o.suite) : [])].filter((a): a is string => !!a));
   await app.register(async (scope) => {
     scope.addContentTypeParser('application/json', { parseAs: 'string', bodyLimit: 4 * 1024 }, (_req, body, done) => done(null, body));
     /** The signature, the limit and the organization; the organization when all hold, else the route answers itself. */
@@ -1568,7 +1615,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       if (problem) throw httpError(401, problem);
       const organization = req.query.organization;
       if (!isOrganization(organization)) throw httpError(400, 'organization must be a suite organization alias (a-z, 0-9 and -, at most 63 characters).');
-      if (organization !== suiteModel.organization) throw httpError(404, `This installation is not linked to the suite organization ${organization}.`);
+      if (!servedAliases().has(organization)) throw httpError(404, `This installation is not linked to the suite organization ${organization}.`);
       reply.header('cache-control', 'no-store');
       return organization;
     };
@@ -1577,11 +1624,13 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       return v;
     };
     scope.get<{ Querystring: { organization?: unknown } }>(`${MODEL_PATH}/models`, { schema: { hide: true } }, async (req, reply) => {
-      if (!(await admitted(req, reply))) return reply;
-      return answer(await suiteModel!.list());
+      const organization = await admitted(req, reply);
+      if (!organization) return reply;
+      return answer(await suiteModel!.forOrganization(organization).list());
     });
     scope.post<{ Querystring: { organization?: unknown } }>(`${MODEL_PATH}/check`, { schema: { hide: true } }, async (req, reply) => {
-      if (!(await admitted(req, reply))) return reply;
+      const organization = await admitted(req, reply);
+      if (!organization) return reply;
       let request: unknown;
       try {
         request = JSON.parse(typeof req.body === 'string' ? req.body : '');
@@ -1591,11 +1640,12 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       const r = request as { model?: unknown; by?: unknown } | null;
       if (!r || typeof r !== 'object' || Array.isArray(r) || Object.keys(r).sort().join() !== 'by,model' || typeof r.model !== 'string' || !isGatewayModel(r.model) || !isPerson(r.by))
         throw httpError(400, 'The body must be { "model": <a model id>, "by": { "name": …, "id": … } } and nothing else.');
-      return answer(await suiteModel!.check(r.model, r.by));
+      return answer(await suiteModel!.forOrganization(organization).check(r.model, r.by));
     });
     scope.get<{ Querystring: { organization?: unknown } }>(`${MODEL_PATH}/status`, { schema: { hide: true } }, async (req, reply) => {
-      if (!(await admitted(req, reply))) return reply;
-      return answer(await suiteModel!.status(ownAi()));
+      const organization = await admitted(req, reply);
+      if (!organization) return reply;
+      return answer(await suiteModel!.forOrganization(organization).status(ownAi(organization === suiteModel!.organization)));
     });
   });
 
