@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchFigma, figmaApiBase, framesFromDocument, FigmaRateLimitError } from '../src/index.js';
-import { clearFigmaCache } from '../src/connectors/figma.js';
+import { clearFigmaCache, clearFigmaCacheOfToken } from '../src/connectors/figma.js';
 
 /** Fake for the network port: answers each request with the next queued response and records the URL and token. */
 function fakeFetch(...responses: Response[]) {
@@ -129,6 +129,26 @@ describe('fetchFigma', () => {
     clearFigmaCache();
     expect((await fetchFigma(config)).map((f) => f.name)).toEqual(['Pay v3', 'Done v2']);
     expect(calls).toHaveLength(10);
+  });
+
+  it('FG-21: clearing the cache of one token makes only its reads fresh; another token keeps its cached responses', async () => {
+    const calls = fakeFetch(
+      componentMetadata(),
+      json(page([{ id: '1:1', name: 'Old', type: 'FRAME' }])),
+      componentMetadata(),
+      json(page([{ id: '1:1', name: 'Other', type: 'FRAME' }])),
+      componentMetadata(),
+      json(page([{ id: '1:1', name: 'New', type: 'FRAME' }])),
+    );
+    const gone = { token: 'workspace-token-gone', fileKeys: ['A'] };
+    const kept = { token: 'workspace-token-kept', fileKeys: ['A'] };
+    await fetchFigma(gone);
+    await fetchFigma(kept);
+    clearFigmaCacheOfToken(gone.token);
+    expect((await fetchFigma(kept)).map((f) => f.name)).toEqual(['Other']);
+    expect(calls).toHaveLength(4);
+    expect((await fetchFigma(gone)).map((f) => f.name)).toEqual(['New']);
+    expect(calls).toHaveLength(6);
   });
 
   it('FG-10: honors Retry-After and uses exponential delays for repeated 429 responses', async () => {

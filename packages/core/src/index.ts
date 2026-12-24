@@ -36,7 +36,7 @@ export * from './decision-impact.js';
 export { errorMessage } from './errors.js';
 export { MAX_RECONSTRUCTION_BYTES, RECONSTRUCTION_FORMAT, ReconstructionError, isClaimable, parseReconstruction, readReconstruction, reconstructionToDocuments, type Reconstruction } from './connectors/reconstruction.js';
 export { ATLASSIAN_API, RELEASE_LINE_SOURCES, type ReleaseLineSource, fetchJira, fetchConfluence, jiraIssueToRequirement, adfToText, splitSections, type AtlassianOAuthAccess, type JiraConfig, type ConfluenceConfig } from './connectors/atlassian.js';
-export { clearFigmaCache, fetchFigma, figmaApiBase, framesFromDocument, FigmaRateLimitError, type FigmaConfig } from './connectors/figma.js';
+export { clearFigmaCache, clearFigmaCacheOfToken, fetchFigma, figmaApiBase, framesFromDocument, FigmaRateLimitError, type FigmaConfig } from './connectors/figma.js';
 export { MAX_SARIF_FILE_BYTES, MAX_SARIF_RESULTS, SarifError, parseSarif, readSarif, type SarifProblem } from './connectors/sarif.js';
 export { MAX_TEST_CASES, MAX_TEST_FILE_BYTES, TestResultsError, parseJUnit, readTestResults, testRefs, type TestResultsProblem } from './connectors/tests.js';
 export {

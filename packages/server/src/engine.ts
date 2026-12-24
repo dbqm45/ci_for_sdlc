@@ -35,7 +35,7 @@ import {
 import { BUDGET_PREFIX, budgeted, effectiveAi, type AiBudget, type AiPlatformConfig } from './ai-budget.js';
 import type { ModelChoice } from './suite-model.js';
 import { proposalEvent, recordAutoClose, type AutoCloseSink } from './auto-close.js';
-import type { AtlassianConnection } from './connections.js';
+import { storedFigmaToken, type AtlassianConnection } from './connections.js';
 import type { Principal } from './http.js';
 import type { Settings, Store } from './store.js';
 
@@ -93,6 +93,13 @@ export class Engine extends EventEmitter {
    * when people log in (accounts mode): a team's Admin must not make the server read or list its disk (T9).
    */
   allowServerFiles = true;
+  /**
+   * Whether this workspace may use the server's shared source and AI secrets (JIRA_API_TOKEN, CONFLUENCE_API_TOKEN,
+   * FIGMA_TOKEN, the AI providers' keys). Only the default organization's workspaces may (decision 7 of
+   * docs/plan-wielodostepnosc.md); set by buildApp. Another organization uses its own connections or gets a clear
+   * message, never another organization's token. The platform's model (CI_AI_*) stays for everyone.
+   */
+  sharedSecrets: () => boolean = () => true;
 
   /** `atlassian`: set in CI_CONNECT_MODE=oauth; Jira and Confluence then use its token instead of JIRA_API_TOKEN. */
   constructor(
@@ -157,16 +164,20 @@ export class Engine extends EventEmitter {
   private async loadSources(settings: Settings): Promise<ProjectContext> {
     const { jira, confluence, figma } = settings.integrations;
     const ctx: ProjectContext = { project: settings.project, requirements: [], documents: [], frames: [], fetchedAt: new Date().toISOString() };
-    const token = (name: string) => {
+    const shared = this.sharedSecrets();
+    const token = (name: string, source: string, own: string) => {
+      if (!shared) throw new Error(`${source}: ${own} The server's shared token serves only the default organization.`);
       const v = process.env[name];
       if (!v) throw new Error(`Missing environment variable ${name}`);
       return v;
     };
+    const atlassianOwn = 'this organization has no connection of its own. Connect Atlassian in Settings → Integrations (needs CI_CONNECT_MODE=oauth on the server).';
     // Read every token before the first request starts: a missing one must not leave earlier fetches rejecting unhandled.
     const oauth = this.atlassian && (jira.enabled || confluence.enabled) ? await this.atlassian.accessFor() : undefined;
-    const jiraToken = jira.enabled && !oauth ? token('JIRA_API_TOKEN') : '';
-    const confluenceToken = confluence.enabled && !oauth ? process.env.CONFLUENCE_API_TOKEN ?? token('JIRA_API_TOKEN') : '';
-    const figmaToken = figma.enabled ? token('FIGMA_TOKEN') : '';
+    const jiraToken = jira.enabled && !oauth ? token('JIRA_API_TOKEN', 'Jira', atlassianOwn) : '';
+    const confluenceToken = confluence.enabled && !oauth ? (shared && process.env.CONFLUENCE_API_TOKEN) || token('JIRA_API_TOKEN', 'Confluence', atlassianOwn) : '';
+    // The workspace's own Figma token (set by an Admin, stored encrypted) wins; the default organization falls back to FIGMA_TOKEN.
+    const figmaToken = figma.enabled ? ((await storedFigmaToken(this.store)) ?? token('FIGMA_TOKEN', 'Figma', 'this workspace has no Figma token of its own. An Admin sets it in Settings → Integrations → Figma.')) : '';
     const tasks: Promise<void>[] = [];
     if (jira.enabled) tasks.push(fetchJira({ ...jira, apiToken: jiraToken, oauth }).then((r) => void (ctx.requirements = r)));
     if (confluence.enabled) tasks.push(fetchConfluence({ ...confluence, apiToken: confluenceToken, oauth }).then((d) => void (ctx.documents = d)));
@@ -187,7 +198,10 @@ export class Engine extends EventEmitter {
     if (settings.ai.runOn === 'never') return { prices, source: 'own' };
     const suite = await this.suiteModel?.(settings.ai.effort);
     if (suite?.source === 'suite') return 'analyzer' in suite ? { analyzer: suite.analyzer, prices: {}, source: 'suite' } : { prices: {}, source: 'suite', note: suite.note };
-    const own = createSemanticAnalyzer(effectiveAi(settings.ai, platform?.config), {
+    // The providers' keys are the server's shared secrets: another organization reaches them only through the platform's
+    // model (whose provider and address the workspace cannot change), never with a provider or address of its own.
+    const keys = platform?.config || this.sharedSecrets();
+    const own = !keys ? undefined : createSemanticAnalyzer(effectiveAi(settings.ai, platform?.config), {
       anthropicApiKey: process.env.ANTHROPIC_API_KEY,
       openaiApiKey: process.env.OPENAI_API_KEY,
       azureOpenaiApiKey: process.env.AZURE_OPENAI_API_KEY,

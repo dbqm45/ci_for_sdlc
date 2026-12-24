@@ -39,6 +39,8 @@ const ROUTE_ROLES: Record<string, Role> = {
   'POST /connections/atlassian/start': 'admin',
   'PUT /connections/atlassian/site': 'admin',
   'DELETE /connections/atlassian': 'admin',
+  'PUT /connections/figma': 'admin',
+  'DELETE /connections/figma': 'admin',
   'POST /demo/scenarios/:id': 'admin',
   'POST /demo/reset': 'admin',
   'POST /workspaces': 'admin',

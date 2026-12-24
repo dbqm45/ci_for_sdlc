@@ -78,6 +78,13 @@ export interface AtlassianSite {
   scopes: string[];
 }
 
+/** GET /api/connections → figma: whether the workspace has its own Figma token. Never contains the token. */
+export interface FigmaStatus {
+  configured: boolean;
+  savedAt?: string;
+  savedBy?: string;
+}
+
 /** GET /api/connections → atlassian. Never contains a token. */
 export interface AtlassianStatus {
   mode: ConnectMode;
@@ -290,7 +297,7 @@ export const api = {
   rules: () => req<{ id: string; name: string; description: string; appliesTo: string[] }[]>('GET', '/api/rules'),
   settings: async () => {
     const { json, res } = await send('GET', '/api/settings');
-    return { ...(json as { settings: Settings; secrets: Record<string, boolean>; defaultModels: Record<string, string>; connectMode: ConnectMode; aiPlatform?: AiPlatformInfo; serverFiles?: boolean; encryptionForced?: boolean; webhooks?: { jira: string; confluence: string; figma: string } }), etag: res.headers.get('etag') ?? '' };
+    return { ...(json as { settings: Settings; secrets: Record<string, boolean>; defaultModels: Record<string, string>; connectMode: ConnectMode; sharedSecrets?: boolean; aiPlatform?: AiPlatformInfo; serverFiles?: boolean; encryptionForced?: boolean; webhooks?: { jira: string; confluence: string; figma: string } }), etag: res.headers.get('etag') ?? '' };
   },
   /** `etag` is the one returned with the settings being edited; a 412 means someone else saved in between. */
   saveSettings: async (patch: DeepPartial<Settings>, etag: string): Promise<SettingsResponse> => {
@@ -298,7 +305,10 @@ export const api = {
     return { settings: (json as { settings: Settings }).settings, etag: res.headers.get('etag') ?? '' };
   },
   testConnections: () => req<Record<string, string>>('POST', '/api/settings/test-connections'),
-  connections: () => req<{ mode: ConnectMode; atlassian: AtlassianStatus }>('GET', '/api/connections'),
+  connections: () => req<{ mode: ConnectMode; atlassian: AtlassianStatus; figma: FigmaStatus }>('GET', '/api/connections'),
+  /** The workspace's own Figma token (Admin); stored encrypted on the server, never sent back. */
+  setFigmaToken: (token: string) => req<FigmaStatus>('PUT', '/api/connections/figma', { token }),
+  removeFigmaToken: () => req<FigmaStatus>('DELETE', '/api/connections/figma'),
   /** The URL of Atlassian's consent page; the browser goes there and comes back to Settings. */
   connectAtlassian: () => req<{ url: string }>('POST', '/api/connections/atlassian/start'),
   selectAtlassianSite: (cloudId: string) => req<AtlassianStatus>('PUT', '/api/connections/atlassian/site', { cloudId }),

@@ -94,6 +94,7 @@ const BODIES: Record<string, object> = {
   'POST /items/:key/approve': {},
   'POST /items/:key/ai-review': {},
   'PUT /settings': { project: { key: 'X', name: 'From acme' } },
+  'PUT /connections/figma': { token: 'dummy-figma-token-from-acme-x' },
 };
 
 describe.each([['files'], ['postgres']] as const)('organizations are kept apart (%s)', (kind) => {

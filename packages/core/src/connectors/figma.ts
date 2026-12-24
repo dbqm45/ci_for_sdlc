@@ -57,6 +57,17 @@ export function clearFigmaCache(fileKey?: string): void {
   for (const [key, entry] of responseCache) if (entry.fileKey === fileKey) responseCache.delete(key);
 }
 
+/**
+ * Drops the cached Figma responses read with one token, and only those: call it when a workspace's own token is
+ * replaced or removed, so nothing it read stays served to anyone after it is gone.
+ */
+export function clearFigmaCacheOfToken(token: string): void {
+  const prefix = `${tokenKeyOf(token)}\0`;
+  for (const key of responseCache.keys()) if (key.startsWith(prefix)) responseCache.delete(key);
+}
+
+const tokenKeyOf = (token: string) => createHash('sha256').update(token).digest('hex');
+
 /** Figma's own rate limit, not a connector bug — the HTTP layer maps this to 429, not a generic 500. */
 export class FigmaRateLimitError extends Error {
   readonly retryAfterMs?: number;
@@ -115,7 +126,7 @@ async function requestJson(url: string, token: string, fileKey: string): Promise
 }
 
 async function getJson(url: string, token: string, fileKey: string): Promise<CachedResponse> {
-  const tokenKey = createHash('sha256').update(token).digest('hex');
+  const tokenKey = tokenKeyOf(token);
   const key = `${tokenKey}\0${url}`;
   const now = Date.now();
   const cached = responseCache.get(key);

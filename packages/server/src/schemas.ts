@@ -164,6 +164,8 @@ export const suiteDecisionsQuery = obj({ change: str(40), q: str(500) });
 
 /** Which Atlassian site of the connection the analysis reads. */
 export const atlassianSiteBody = obj({ cloudId: str(100, { minLength: 1 }) }, ['cloudId']);
+/** The workspace's own Figma token (a personal access token); it is stored encrypted and never returned. */
+export const figmaTokenBody = obj({ token: str(200, { minLength: 1 }) }, ['token']);
 /** What Atlassian sends back to the callback; extra parameters are ignored, not refused. */
 export const oauthCallbackQuery = { type: 'object', properties: { code: str(2000), state: str(200), error: str(200), error_description: str(2000) } } as const;
 
