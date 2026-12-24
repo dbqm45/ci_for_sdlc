@@ -1,5 +1,5 @@
 import type { AcceptanceStats, AnalysisResult, Approval, Decision, DeepPartial, NewDecision, DriftEvent, ImpactReport, ItemAnalysis, Relation, RequirementItem, Settings, SuiteDecision } from '@ci/core';
-import type { Me, Role } from './lib/account';
+import { organizationHeader, type Me, type Organization, type Role } from './lib/account';
 import { authStep } from './lib/auth';
 import type { ChangeState } from './lib/changes';
 import type { SuiteCopyStatus } from './lib/suiteDecisions';
@@ -162,10 +162,13 @@ export interface SettingsResponse {
 
 let accounts = false;
 let loginNeeded: () => void = () => {};
+/** The organization this page shows (accounts mode); every change names it (lib/account.ts organizationHeader). */
+let shownOrg: string | undefined;
 /** Accounts mode (GET /api/auth/me): people log in, no token is asked for; a lost session shows the login screen. */
-export const setAccountsMode = (on: boolean, onLoginNeeded: () => void = () => {}) => {
+export const setAccountsMode = (on: boolean, onLoginNeeded: () => void = () => {}, orgId?: string) => {
   accounts = on;
   loginNeeded = onLoginNeeded;
+  shownOrg = on ? orgId : undefined;
 };
 
 /** A member of the organization (Settings → Members). Never contains a session. */
@@ -210,6 +213,7 @@ async function send(method: string, url: string, body?: unknown, headers: Record
       ...(body !== undefined && { 'content-type': 'application/json' }),
       ...(method !== 'GET' && !accounts && { 'x-ci-actor': encodeURIComponent(currentUser()) }),
       ...(token && { authorization: `Bearer ${token}` }),
+      ...organizationHeader(method, shownOrg),
       ...headers,
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -328,6 +332,8 @@ export const api = {
   resetDemo: () => req<AnalysisResult>('POST', '/api/demo/reset'),
   me: () => req<Me>('GET', '/api/auth/me'),
   logout: () => send('POST', '/api/auth/logout').then(() => undefined),
+  /** Moves this session to another of the person's organizations; the page then loads again (OrganizationSwitcher). */
+  switchOrganization: (id: string) => req<Organization>('POST', '/api/session/organization', { organization: id }),
   members: () => req<Member[]>('GET', '/api/members'),
   setRole: (id: string, role: Role) => req<Member>('PATCH', `/api/members/${encodeURIComponent(id)}`, { role }),
   removeMember: (id: string) => send('DELETE', `/api/members/${encodeURIComponent(id)}`).then(() => undefined),

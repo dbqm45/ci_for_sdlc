@@ -25,6 +25,7 @@ import { LocalBar, LocalLogin, LocalMailbox } from './pages/LocalBeta';
 import { betaNow, localPage } from './lib/localBeta';
 import { betaBlockReason, betaLabel, sampleDataNotice, surveyDueText } from './lib/beta';
 import { SuiteSwitcher } from './components/SuiteSwitcher';
+import { OrganizationSwitcher } from './components/OrganizationSwitcher';
 
 type Analysis = AnalysisResult & { running?: boolean; lastReason?: string };
 
@@ -192,7 +193,7 @@ export function App() {
     api
       .me()
       .then((m) => {
-        setAccountsMode(m.mode === 'accounts', () => setMe({ mode: 'accounts', user: null }));
+        setAccountsMode(m.mode === 'accounts', () => setMe({ mode: 'accounts', user: null }), m.org?.id);
         // A person of another organization does not see `default`: open their own workspace (ORGANIZATIONS-PLAN).
         const home = startWorkspace(m, parseHashPath(location.hash.slice(1)).ws, currentWorkspace());
         if (home) {
@@ -392,6 +393,7 @@ export function App() {
                 <button className={`dis-btn ${activePath === '/overview' ? 'dis-btn--primary' : ''}`} onClick={runAnalysis} disabled={running || !!analyzeBlocked} title={analyzeBlocked}>
                   {running ? <Spinner /> : <RefreshIcon size={16} />} Analyze now
                 </button>
+                <OrganizationSwitcher me={me} />
                 <SuiteSwitcher enabled={me?.mode === 'accounts' && !!me.user} />
               </div>
             </header>
