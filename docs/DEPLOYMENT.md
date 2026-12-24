@@ -303,6 +303,14 @@ Cel: o awarii dowiadujesz się przed zespołem. Trzy warstwy, wszystkie w darmow
 - **Limit AI zespołu:** `#/operator` → *AI limits*.
 - **Zespół prosi o usunięcie danych:** `#/operator` → *Erase all data…*, potem kroki poza serwerem z
   [`DATA-DELETION.md`](DATA-DELETION.md) §3–4. Usunięte przestrzenie czekają 30 dni (*Deleted workspaces*).
+- **Wiele organizacji** ([`plan-wielodostepnosc.md`](plan-wielodostepnosc.md), logowanie przez suitę):
+  `CI_SUITE_ORGANIZATION` to organizacja domyślna, raz na zawsze po pierwszym starcie — nie zmieniaj go. Pierwsze
+  logowanie osoby z rolą `admin` w innej organizacji suity zakłada ją sama (Owner, przestrzeń demo); nie trzeba nic
+  robić na serwerze. Wspólne sekrety (`JIRA_API_TOKEN`, `CONFLUENCE_API_TOKEN`, `FIGMA_TOKEN`, klucze AI) i ogólny
+  `CI_WEBHOOK_SECRET` służą tylko organizacji domyślnej: inne łączą źródła w ustawieniach przestrzeni, a webhooki
+  podpisują sekretem przestrzeni. `CI_ADMIN_TOKEN` widzi treść przestrzeni tylko organizacji domyślnej; żeby pomóc
+  innej, poproś jej Admina o token `read` (`/api/tokens`). Zdarzenia pdi innych organizacji czekają w ich kolejkach
+  do kroku 9 planu.
 - **Nie skaluj do 2+ instancji** — kolejka zapisów, zadanie bety i licznik AI działają w procesie (`numInstances: 1`).
 - **Odtworzenie po awarii:** [`BACKUPS.md`](BACKUPS.md) §4.
 
@@ -319,6 +327,8 @@ Cel: o awarii dowiadujesz się przed zespołem. Trzy warstwy, wszystkie w darmow
 | `quorum-backup` nieudany | log zadania podaje kod S3; najczęściej Object Lock wyłączony albo zły klucz/endpoint |
 | Mail „[Quorum] Server error: …” | otwórz *Logs*, szukaj `requestId` z maila; powtarzające się → zgłoś (z requestId) |
 | Po cofnięciu wersji aplikacja wygląda na pustą, log: `row-level security policy` | poprzednia wersja działa na nowszym schemacie bazy; dane są całe — uruchom skrypt z punktu *Cofnięcie* (sekcja 4) |
+| Usługa nie startuje, log: `CI_SUITE_ORGANIZATION is "…", but this installation's data belongs to…` albo `…which is already another organization` | zmieniono alias organizacji domyślnej — przywróć wartość z logu w *Environment* |
+| Osoba z innej organizacji: „The server's shared token serves only the default organization.” | jej przestrzeń nie ma własnego połączenia — Admin tej organizacji ustawia je w *Settings* przestrzeni |
 | `/api/health` → 503, `"database":"down"` | baza nie odpowiada: `quorum-db` w Render (status, *Metrics*); Render może też restartować usługę |
 
 ## 6. Jak to działa (tło)

@@ -9,12 +9,12 @@ jest kasowana na zawsze; na żądanie zespołu operator **kasuje całą organiza
 *Settings → Workspace → Delete* (id wpisane dla potwierdzenia) albo `DELETE /api/workspaces/<id>`:
 
 1. Analiza przestrzeni staje, przestrzeń znika z listy.
-2. **Połączenie z Atlassianem jest usuwane od razu** (zaszyfrowany token odświeżania), więc usunięta przestrzeń nie ma
-   już dostępu do strony zespołu.
+2. **Połączenie z Atlassianem i token Figmy przestrzeni są usuwane od razu** (zaszyfrowane, w `connections.json`),
+   więc usunięta przestrzeń nie ma już dostępu do stron zespołu.
 3. Dane przestrzeni (ustawienia, decyzje, zatwierdzenia, audyt, wyniki) czekają **30 dni** (`ERASE_AFTER_DAYS`);
    odpowiedź podaje datę (`eraseAfter`), a audyt organizacji zapisuje ją.
 4. Do tej daty operator może przestrzeń **przywrócić** (`#/operator` → *Deleted workspaces* → *Restore*;
-   `POST /api/workspaces-deleted/restore`) — połączenie z Atlassianem trzeba wtedy zrobić od nowa — albo **skasować od
+   `POST /api/workspaces-deleted/restore`) — połączenie z Atlassianem i token Figmy trzeba wtedy ustawić od nowa — albo **skasować od
    razu** (*Erase now*; `POST /api/workspaces-deleted/erase`).
 5. Po dacie zadanie serwera (co godzinę i przy starcie) kasuje dane na zawsze, razem z wydatkiem AI przestrzeni i jej
    notatkami pomiaru.
@@ -27,14 +27,18 @@ wpisana dla potwierdzenia; `POST /api/orgs/<id>/erase`). Od razu i bez możliwo�
 | Co | Gdzie było |
 |---|---|
 | wszystkie przestrzenie organizacji, także usunięte i czekające 30 dni | dane przestrzeni |
-| połączenia z Atlassianem (tokeny) | dane przestrzeni |
+| połączenia z Atlassianem i tokeny Figmy przestrzeni | dane przestrzeni |
+| kolejka zdarzeń pdi organizacji (poza pierwszą: w jej pierwszej przestrzeni) | dane przestrzeni |
+| tokeny maszynowe organizacji (`/api/tokens`, tylko skróty) | `_platform` |
 | ludzie organizacji (konto, e-mail, imię, sesje) — chyba że należą też do innej organizacji, wtedy tylko członkostwo | `_platform` |
 | zaproszenia | `_platform` |
 | zgłoszenie do bety, zapis uczestnictwa i **odpowiedzi na ankiety** | `_platform` |
 | zdarzenia pomiaru użycia i ich kolejka do wysłania | `_platform` |
 | limit i wydatek AI przestrzeni | `_platform` |
 
-Pierwszej organizacji (instalacji) nie da się skasować. Test `DEL-04` sprawdza, że po skasowaniu w katalogu danych nie
+Pierwszej organizacji (instalacji) nie da się skasować. Organizacja założona z suity (`docs/SUITE-LOGIN-PLAN.md`)
+powstanie znowu, pusta, przy następnym logowaniu jej `admin`, dopóki organizacja suity ma rolę tej aplikacji: przy
+żądaniu odejścia poproś też o odebranie roli w suicie. Test `DEL-04` sprawdza, że po skasowaniu w katalogu danych nie
 ma ani e-maila, ani imienia, ani treści pracy zespołu.
 
 **Co zostaje:** wpis w rejestrze kasowań (`GET /api/erasures`, operator): data, kto skasował, nazwa organizacji i

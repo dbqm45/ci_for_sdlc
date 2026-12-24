@@ -73,6 +73,7 @@ Decyzje 1–4 z `docs/plan-wielodostepnosc.md`; kształt claimu `organization` b
    wpis w audycie organizacji i instalacji. Rola niższa niż `admin` organizacji nie zakłada. Owner w jednej
    organizacji nie jest Ownerem w innej.
 5. **Jedna organizacja działa jak dziś:** lista ma jedną pozycję, konto, rola i przestrzenie bez zmian.
+6. **Przełącznik w interfejsie (krok 8).** Z dwiema organizacjami lub więcej obok menu suity pojawia się lista organizacji osoby z rolą w każdej; wybór woła `POST /api/session/organization` i przeładowuje aplikację do przestrzeni startowej nowej organizacji. Każda zmiana z interfejsu niesie nagłówek `x-ci-organization` (punkt 3). Z jedną organizacją przełącznika nie ma.
 
 ## Konfiguracja
 
@@ -81,7 +82,7 @@ Decyzje 1–4 z `docs/plan-wielodostepnosc.md`; kształt claimu `organization` b
 | `CI_SUITE_ISSUER` | wystawca, np. `http://localhost:8180/realms/suite` (lokalnie) |
 | `CI_SUITE_CLIENT_ID` | klient w realmie, domyślnie `di-definition` |
 | `CI_SUITE_CLIENT_SECRET` | sekret klienta (`npm run identity -- secrets` w `di-identity`: `SUITE_CLIENT_SECRET_DI_DEFINITION`) |
-| `CI_SUITE_ORGANIZATION` | alias organizacji suity dla pierwszej organizacji instalacji; zapisany przy pierwszym starcie, z innym serwer nie startuje |
+| `CI_SUITE_ORGANIZATION` | alias **organizacji domyślnej**: pierwszej organizacji instalacji; zapisany przy pierwszym starcie, z innym (albo z aliasem innej organizacji) serwer nie startuje. Nie jest bramką logowania (krok 7). Wyznacza: organizację startową sesji, jedyną organizację wspólnych sekretów ze środowiska (decyzja 7), zasięg `CI_ADMIN_TOKEN` i `CI_READ_TOKEN` (decyzja 8) i organizację połączoną z pdi (do kroku 9) |
 
 W `di-identity`: `REDIRECT_DI_DEFINITION=<CI_PUBLIC_URL>/*` przed `configure`. Powrót z suity:
 `<CI_PUBLIC_URL>/api/auth/suite/callback`. Wystawca przez `http://` tylko na `localhost`/`127.0.0.1`.
@@ -91,7 +92,7 @@ W `di-identity`: `REDIRECT_DI_DEFINITION=<CI_PUBLIC_URL>/*` przed `configure`. P
 Osoba zalogowana przez suitę widzi w pasku górnym ikonę siatki z menu aplikacji suity, tym samym co w DI Decision
 i DI Release: „Your apps” (aplikacje z rolą i stroną, bieżąca zaznaczona) i „More in the suite” (reszta, przygaszona,
 z dopiskiem „No access” albo „No page here”). Listę daje `GET /api/suite/apps`: serwer pyta usługę tożsamości
-(`GET <origin wystawcy>/api/suite/applications?organization=<CI_SUITE_ORGANIZATION>&sub=<osoba>`) tokenem konta
+(`GET <origin wystawcy>/api/suite/applications?organization=<alias bieżącej organizacji>&sub=<osoba>`; organizacja bez aliasu suity — bez menu) tokenem konta
 usługowego `CI_SUITE_CLIENT_ID` (client credentials; w `di-identity` rola `di-identity:applications-reader`, którą
 `configure` nadaje klientom poufnym suity), sprawdza odpowiedź z kontraktem (`packages/server/src/suite-apps.ts`,
 kopia schematu w `packages/server/test/fixtures/di-contract/0.38.0/`) i trzyma ją 5 minut (błąd 1 minutę, w logu bez
