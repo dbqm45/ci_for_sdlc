@@ -57,7 +57,7 @@ członkostwa, ale ról nie daje — taka osoba dostaje odmowę „brak roli”.
 | `CI_SUITE_ISSUER` | wystawca, np. `http://localhost:8180/realms/suite` (lokalnie) |
 | `CI_SUITE_CLIENT_ID` | klient w realmie, domyślnie `di-definition` |
 | `CI_SUITE_CLIENT_SECRET` | sekret klienta (`npm run identity -- secrets` w `di-identity`: `SUITE_CLIENT_SECRET_DI_DEFINITION`) |
-| `CI_SUITE_ORGANIZATION` | alias organizacji suity dla pierwszej organizacji instalacji |
+| `CI_SUITE_ORGANIZATION` | alias organizacji suity dla pierwszej organizacji instalacji; zapisany przy pierwszym starcie, z innym serwer nie startuje |
 
 W `di-identity`: `REDIRECT_DI_DEFINITION=<CI_PUBLIC_URL>/*` przed `configure`. Powrót z suity:
 `<CI_PUBLIC_URL>/api/auth/suite/callback`. Wystawca przez `http://` tylko na `localhost`/`127.0.0.1`.

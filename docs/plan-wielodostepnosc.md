@@ -105,7 +105,7 @@ Każdy krok to osobny PR po sygnale właściciela, najpierw testy. Logowanie inn
 izolacja, połączenia i poświadczenia są gotowe. Do tego czasu kroki 2–6 można wydawać po kolei. Każdy krok z kodem uruchamia
 wszystkie bramki, a test „jedna organizacja działa jak dziś” (niżej) jest w każdym.
 
-1. **Plan** (ten PR): tylko ten plik.
+1. **Plan** (zrobione, PR 188): tylko ten plik.
 
 2. **Model kont i przestrzeni.** Pliki: `accounts.ts`, `workspaces.ts`, `schemas.ts`, `app.ts`.
    - `Org.suite` (alias, niepowtarzalny); przy starcie pierwsza organizacja dostaje `CI_SUITE_ORGANIZATION`. Gdy ma już
@@ -118,6 +118,12 @@ wszystkie bramki, a test „jedna organizacja działa jak dziś” (niżej) jest
    - Migracja: tylko nowe, opcjonalne pola w dokumentach JSON. Bez zmian w bazie.
    - Testy: dwa członkostwa jednej osoby, usunięcie z jednej organizacji, zajęty identyfikator w innej, stara sesja,
      zmieniony `CI_SUITE_ORGANIZATION`.
+   - Zrobione w PR kroku 2 (`test/multi-org.test.ts`), także:
+     - Decyzje innej organizacji nie trafiają do pdi organizacji domyślnej. Do 0.1.94 trafiały. To, co czekało już w
+       kolejce, zostaje w niej: nie jest wysyłane ani pokazywane w `GET /api/pdi`, dopóki krok 5 nie da każdej
+       organizacji osobnej kolejki.
+     - Identyfikator, który inna organizacja ma jeszcze bez końcówki, w organizacji domyślnej też dostaje końcówkę
+       zamiast 409. `default` jest zastrzeżony wszędzie.
 
 3. **Izolacja, RLS i test w CI.** Pliki: `app.ts`, `routes-workspace.ts`, `backend.ts`, `workspaces.ts`, `backup.ts`,
    `db-import.ts`, `test/isolation.test.ts`, `test/postgres.test.ts`.
@@ -231,7 +237,7 @@ Próba lokalna nie zastępuje środowiska test z etapu 3 planu pilotu: jeśli po
 
 | Krok | Jak wycofać |
 |---|---|
-| 2 | Poprzedni obraz. Nowe pola w JSON są dla niego obojętne. |
+| 2 | Poprzedni obraz. Nowe pola w JSON są dla niego obojętne. Przestrzeni z `~` nie otwiera (nie ma ich na liście, trasy odpowiadają 422), ale zostają w danych i wracają po ponownej aktualizacji. Decyzje innych organizacji czekające w kolejce znów wysyła do pdi, więc przed wycofaniem trzeba je usunąć z kolejki. |
 | 3 | Zatrzymać aplikację, uruchomić `packages/server/sql/rollback-organizations.sql` (dawne polityki, usunięcie kolumny i wpisu o migracji), uruchomić poprzedni obraz. Skrypt powstaje w kroku 3 i ma test. Gdy to nie wystarczy: baza `definition` z kopii `scripts/backup.sh` di-deploy, zrobionej tuż przed wdrożeniem. |
 | 4–6 | Poprzedni obraz. Tokeny Figmy i organizacji zostają w bazie nieużywane. |
 | 7–9 | Poprzedni obraz i usunięcie sesji (wszyscy logują się ponownie). Osoby spoza organizacji domyślnej tracą dostęp, ich dane zostają. |
@@ -243,6 +249,8 @@ Próba lokalna nie zastępuje środowiska test z etapu 3 planu pilotu: jeśli po
 | `dbqm45/di-contract` | opcjonalne `organization` (alias organizacji suity) w kopercie `event.schema.json`; dziś koperta ma `additionalProperties: false` | 9 |
 | `dbqm45/pdi` | odbiornik przyjmuje i sprawdza `organization`, zanim DI Definition zacznie je wysyłać; `gate.decided` z organizacją; decyzje do odczytu per organizacja (etap 1, punkt 5) | 9 |
 | `dbqm45/di-channels` | `organization` w podpisanej treści `POST /api/webhooks/channels`; potem zdjęcie ograniczenia do `SUITE_ORGANIZATION` dla akcji DI Definition | po 6 i 7 |
+| `dbqm45/di-channels` | wzorzec przestrzeni w `DI_CHANNELS_WORKSPACES` (`src/config.ts`) przyjmuje końcówkę `~<alias>` | zanim ktoś wskaże w nim przestrzeń z końcówką |
+| `dbqm45/qa-platform` | wzorzec `_WORKSPACE` w `packages/qa_execution/definition.py` przyjmuje końcówkę `~<alias>` | zanim ktoś wskaże w nim przestrzeń z końcówką |
 | `dbqm45/di-quality` | token DI Definition osobno dla organizacji zamiast jednego konta usługowego | po 6 |
 | `dbqm45/di-deploy` | opis `CI_SUITE_ORGANIZATION` w `env.example/definition.env` (organizacja domyślna, nie ograniczenie); podbicie `DI_DEFINITION_TAG` po każdym wydaniu; kopia bazy przed krokiem 3 | po 3 i 7 |
 | `dbqm45/di-identity` | nic: rola `di-definition:items-reader` i klient `di-quality` zostają | – |

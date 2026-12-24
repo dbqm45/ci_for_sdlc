@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FileBackend } from '../src/backend.js';
 import { PostHogSink, Usage, cleanProps, triggerOf, usageReport, type UsageEvent, type UsageSink } from '../src/usage.js';
-import { ADA, browser, fakeAtlassian, login, removeDir, startAccounts, tempDir, type App, type Identity } from './accounts-helpers.js';
+import { ADA, browser, fakeAtlassian, login, markedId, removeDir, startAccounts, tempDir, type App, type Identity } from './accounts-helpers.js';
 
 /**
  * Usage measurement of the closed beta (T8, docs/BETA-PLAN.md §8; owner's decision 2026-11-09: our own log plus
@@ -170,7 +170,7 @@ describe('measuring a beta team', () => {
   });
 
   const analyze = async () => {
-    const r = await app.app.inject({ method: 'POST', url: '/api/w/beta-payments/analyze', headers: browser(bea) });
+    const r = await app.app.inject({ method: 'POST', url: `/api/w/${markedId(app, 'beta-payments')}/analyze`, headers: browser(bea) });
     expect(r.statusCode).toBe(200);
     await new Promise((res) => setTimeout(res, 50));
     return r.json();
@@ -201,8 +201,8 @@ describe('measuring a beta team', () => {
     await app.usage.idle();
     const item = result.items.find((i: { findings: { question?: unknown; status: string }[] }) => i.findings.some((f) => f.question && f.status === 'open'));
     const f = item.findings.find((x: { question?: unknown; status: string }) => x.question && x.status === 'open');
-    expect((await app.app.inject({ method: 'GET', url: `/api/w/beta-payments/items/${item.key}`, headers: browser(bea) })).statusCode).toBe(200);
-    const decided = await app.app.inject({ method: 'POST', url: '/api/w/beta-payments/decisions', headers: browser(bea), payload: { questionId: f.question.id ?? f.id, findingId: f.id, itemKey: item.key, answer: 'Out of scope for this release', effect: 'dismiss' } });
+    expect((await app.app.inject({ method: 'GET', url: `/api/w/${markedId(app, 'beta-payments')}/items/${item.key}`, headers: browser(bea) })).statusCode).toBe(200);
+    const decided = await app.app.inject({ method: 'POST', url: `/api/w/${markedId(app, 'beta-payments')}/decisions`, headers: browser(bea), payload: { questionId: f.question.id ?? f.id, findingId: f.id, itemKey: item.key, answer: 'Out of scope for this release', effect: 'dismiss' } });
     expect(decided.statusCode).toBe(200);
     await new Promise((res) => setTimeout(res, 50));
     const all = await events();

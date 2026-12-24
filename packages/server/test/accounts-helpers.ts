@@ -88,3 +88,6 @@ export function allText(dir: string): string {
     .map((p) => (statSync(p).isDirectory() ? allText(p) : readFileSync(p, 'utf8')))
     .join('\n');
 }
+
+/** The full id of the workspace opened as `asked` in an organization other than the first: the server ends it with `~…`. */
+export const markedId = (app: App, asked: string) => app.workspaces.all().find((w) => w.id.startsWith(`${asked}~`))?.id ?? asked;

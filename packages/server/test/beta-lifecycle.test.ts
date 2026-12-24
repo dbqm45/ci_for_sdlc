@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DAY_MS, dueReminders, judgeEnrollment } from '../src/beta-lifecycle.js';
 import { surveyStates, type BetaEnrollment } from '../src/beta.js';
 import { LogMailer, RESEND_URL, ResendMailer, type Mail, type Mailer } from '../src/mailer.js';
-import { ADA, browser, fakeAtlassian, login, removeDir, startAccounts, tempDir, type App, type Identity } from './accounts-helpers.js';
+import { ADA, browser, fakeAtlassian, login, markedId, removeDir, startAccounts, tempDir, type App, type Identity } from './accounts-helpers.js';
 
 /**
  * The beta after a team joined (docs/BETA-ENROLLMENT-PLAN.md, third PR; owner's decisions 2026-11-09: pause after 7
@@ -158,7 +158,7 @@ describe('the job and the app', () => {
       'bea@beta.example: Quorum beta: the entry survey is open',
     ]);
     expect(mails[2]!.text).toMatch(/\/api\/auth\/login\?invite=/);
-    expect(mails[3]!.text).toContain('http://localhost:4317/#/w/beta-payments/survey/entry');
+    expect(mails[3]!.text).toContain(`http://localhost:4317/#/w/${markedId(app, 'beta-payments')}/survey/entry`);
     mails = [];
     await runAt(at(0, 1));
     await runAt(at(0, 2));
@@ -180,24 +180,24 @@ describe('the job and the app', () => {
     expect(e).toMatchObject({ status: 'paused', pausedReason: 'Entry survey is 7 days past due' });
     expect(e.history.at(-1)).toMatchObject({ status: 'paused', by: 'beta job' });
     expect(subjects()).toEqual(expect.arrayContaining(['bea@beta.example: Quorum beta: analyses are paused', 'ada@example.com: Quorum beta: Beta Corp is paused']));
-    expect(app.workspaces.get('beta-payments')!.engine.hold).toMatch(/beta paused/);
+    expect(app.workspaces.get(markedId(app, 'beta-payments'))!.engine.hold).toMatch(/beta paused/);
 
     const bea = await as(BEA);
-    const analyze = await app.app.inject({ method: 'POST', url: '/api/w/beta-payments/analyze', headers: browser(bea) });
+    const analyze = await app.app.inject({ method: 'POST', url: `/api/w/${markedId(app, 'beta-payments')}/analyze`, headers: browser(bea) });
     expect(analyze.statusCode).toBe(403);
     expect(analyze.json().detail).toMatch(/paused/);
     expect((await app.app.inject({ method: 'POST', url: '/api/invitations', headers: browser(bea), payload: { role: 'viewer' } })).statusCode).toBe(403);
-    expect((await app.app.inject({ method: 'GET', url: '/api/w/beta-payments/analysis', headers: browser(bea) })).statusCode).toBe(200);
+    expect((await app.app.inject({ method: 'GET', url: `/api/w/${markedId(app, 'beta-payments')}/analysis`, headers: browser(bea) })).statusCode).toBe(200);
     expect((await app.app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: bea } })).json().beta).toMatchObject({ status: 'paused', surveyDue: { id: 'entry' } });
 
     expect((await app.app.inject({ method: 'POST', url: '/api/beta/surveys/entry/answers', headers: browser(bea), payload: { answers: ENTRY } })).statusCode).toBe(201);
-    expect((await app.app.inject({ method: 'POST', url: '/api/w/beta-payments/analyze', headers: browser(bea) })).statusCode).toBe(200);
+    expect((await app.app.inject({ method: 'POST', url: `/api/w/${markedId(app, 'beta-payments')}/analyze`, headers: browser(bea) })).statusCode).toBe(200);
     mails = [];
     await runAt(at(10, 2));
     expect((await enrollmentNow()).status).toBe('active');
     expect(subjects()).toEqual(['bea@beta.example: Quorum beta: analyses resumed']);
-    expect(app.workspaces.get('beta-payments')!.engine.hold).toBeUndefined();
-    const audit = (await app.app.inject({ method: 'GET', url: '/api/w/beta-payments/audit', headers: browser(bea) })).json().map((x: { summary: string }) => x.summary);
+    expect(app.workspaces.get(markedId(app, 'beta-payments'))!.engine.hold).toBeUndefined();
+    const audit = (await app.app.inject({ method: 'GET', url: `/api/w/${markedId(app, 'beta-payments')}/audit`, headers: browser(bea) })).json().map((x: { summary: string }) => x.summary);
     expect(audit).toEqual(expect.arrayContaining(['Beta paused: Entry survey is 7 days past due', 'Beta resumed']));
   });
 
@@ -209,7 +209,7 @@ describe('the job and the app', () => {
     expect(grace.statusCode).toBe(200);
     expect(grace.json()).toMatchObject({ status: 'overdue', pauseOn: iso(at(15, 1)), graceUntil: iso(at(15, 1)) });
     expect((await enrollmentNow()).status).toBe('overdue');
-    expect(app.workspaces.get('beta-payments')!.engine.hold).toBeUndefined();
+    expect(app.workspaces.get(markedId(app, 'beta-payments'))!.engine.hold).toBeUndefined();
 
     const ext = await app.app.inject({ method: 'POST', url: `/api/beta/enrollments/${e.id}/extend`, headers: browser(ada), payload: { days: 14 } });
     expect(ext.json()).toMatchObject({ endsAt: iso(at(70)) });
@@ -222,9 +222,9 @@ describe('the job and the app', () => {
     await runAt(at(56, 1));
     expect((await enrollmentNow()).status).toBe('ended');
     expect(subjects()).toContain('bea@beta.example: Quorum beta: the beta has ended — one last survey');
-    expect(app.workspaces.get('beta-payments')!.engine.hold).toBe('beta ended');
+    expect(app.workspaces.get(markedId(app, 'beta-payments'))!.engine.hold).toBe('beta ended');
     const bea = await as(BEA);
-    expect((await app.app.inject({ method: 'POST', url: '/api/w/beta-payments/analyze', headers: browser(bea) })).json().detail).toMatch(/ended/);
+    expect((await app.app.inject({ method: 'POST', url: `/api/w/${markedId(app, 'beta-payments')}/analyze`, headers: browser(bea) })).json().detail).toMatch(/ended/);
     expect((await app.app.inject({ method: 'GET', url: '/api/auth/me', headers: { cookie: bea } })).json().beta).toMatchObject({ status: 'ended', surveyDue: { id: 'exit' } });
     const exit = await app.app.inject({ method: 'GET', url: '/api/beta/surveys', headers: browser(bea) });
     expect(exit.json().find((s: { id: string }) => s.id === 'exit')).toMatchObject({ state: 'open', questions: expect.any(Array) });
