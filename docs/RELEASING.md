@@ -93,7 +93,9 @@ Wersję podbija CI, bez ręcznych kroków. Po każdym merge'u do `main` workflow
 2. **Commituje** te zmiany na `main` jako `github-actions[bot]` z komunikatem `chore(release): X.Y.Z`. Push tokenem
    `GITHUB_TOKEN` nie uruchamia kolejnych workflow, więc commit wydania nie wywołuje następnego wydania.
 3. **Buduje i sprawdza obraz** z commitu wydania (test dymny kontenera) i publikuje go z tagami `latest`,
-   `sha-<commit>` i `X.Y.Z`.
+   `sha-<commit>` i `X.Y.Z`. Potem przycina rejestr (`scripts/prune-images.mjs`): obrazów z tagiem `X.Y.Z` albo
+   `latest` nie usuwa nigdy, z obrazów oznaczonych tylko `sha-*` zostawia 3 najnowsze, a nieoznaczone wersje
+   (manifest obrazu i atestacja) usuwa razem z ich obrazem. Wydania zajmują więc miejsce w GHCR bez limitu.
 4. **Tworzy tag** `vX.Y.Z` z adnotacją na commicie wydania. Tag powstaje tylko wtedy, gdy obraz przeszedł test.
 5. **Tworzy GitHub Release** `vX.Y.Z` z treścią wpisu z CHANGELOG (`node scripts/release-notes.mjs X.Y.Z`) i nazwą
    obrazu. Istniejący Release zostaje bez zmian. Brakujący (np. przebieg padł po utworzeniu tagu) dorobi kolejny

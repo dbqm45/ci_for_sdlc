@@ -10,7 +10,7 @@ produkcję trafi dokładnie to, co sprawdziłeś lokalnie.
 | Element | Za darmo? | Uwagi |
 |---|---|---|
 | Docker Desktop | tak (użytek prywatny) | Mac, Windows, Linux |
-| GitHub Actions + GHCR | tak | repozytorium prywatne: 2000 min/mies. i 500 MB na obrazy (CI trzyma tylko kilka ostatnich) |
+| GitHub Actions + GHCR | tak | repozytorium prywatne: 2000 min/mies. i 500 MB na obrazy (CI usuwa stare obrazy `sha-*`; wydań X.Y.Z i `latest` nie usuwa nigdy) |
 | Jira + Confluence Cloud (plan Free) | tak | do 10 użytkowników |
 | Figma (plan Starter) | tak | token osobisty działa na planie darmowym |
 | Model AI | tak, lokalnie (Ollama) | albo bez AI — same reguły deterministyczne |
