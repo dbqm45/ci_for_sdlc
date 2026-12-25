@@ -1619,6 +1619,9 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       const q = parseChannelQuestion(parsed);
       if (typeof q === 'string') throw httpError(400, q);
       // Step 6: the question names its organization by suite alias; without one it is the first organization's, as before.
+      // Without accounts there are no organizations to look the alias up in: a named one is not here, rather than the
+      // question landing in this installation's own workspace (DI Channels: "not set up for your organization yet").
+      if (!accounts.enabled && q.organization !== undefined) throw httpError(404, `No organization ${q.organization}`);
       const orgId = !accounts.enabled
         ? undefined
         : q.organization === undefined
