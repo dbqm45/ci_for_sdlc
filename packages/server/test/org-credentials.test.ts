@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Identity as AccountIdentity } from '../src/accounts.js';
+import { buildApp } from '../src/app.js';
 import { pdiSignature } from '../src/pdi.js';
 import type { SuiteLoginConfig } from '../src/suite-login.js';
 import { ADA, browser, fakeAtlassian, login, removeDir, startAccounts, tempDir, type App, type Identity } from './accounts-helpers.js';
@@ -217,6 +218,32 @@ describe('a chat question names its organization', () => {
     expect((await ask(question(key, { organization: 'gamma' }))).statusCode).toBe(404);
     expect(await questionsIn(bea, workspace, key)).toHaveLength(1);
     expect(await questionsIn(ada, 'default', first)).toHaveLength(0);
+  });
+
+  it('CH-03: without accounts a question naming an organization is a 404, never filed in this installation\'s workspace', async () => {
+    const other = tempDir();
+    const single = await buildApp({ dataDir: other, authMode: 'token', channels: { secret: CHANNELS } });
+    try {
+      const signed = (body: object) => {
+        const raw = JSON.stringify(body);
+        const ts = String(Math.floor(Date.now() / 1000));
+        return single.app.inject({ method: 'POST', url: '/api/webhooks/channels', headers: { 'content-type': 'application/json', 'x-di-timestamp': ts, 'x-di-signature': pdiSignature(CHANNELS, ts, raw) }, payload: raw });
+      };
+      const findings = async (key: string) =>
+        ((await single.app.inject({ method: 'GET', url: `/api/items/${key}` })).json().item.findings as { origin: string }[]).filter((f) => f.origin === 'human');
+      const key = (await single.app.inject({ method: 'GET', url: '/api/analysis' })).json().items.find((i: { type: string }) => i.type === 'story').key as string;
+      const named = await signed(question(key, { organization: 'beta' }));
+      expect(named.statusCode).toBe(404);
+      expect(named.json().detail).toBe('No organization beta');
+      expect((await signed(question(key, { organization: 'beta', workspace: 'default' }))).statusCode).toBe(404);
+      expect(await findings(key)).toHaveLength(0);
+      // Without organization nothing changes: the question lands in the default workspace.
+      expect((await signed(question(key))).statusCode).toBe(200);
+      expect(await findings(key)).toHaveLength(1);
+    } finally {
+      await single.app.close();
+      removeDir(other);
+    }
   });
 });
 

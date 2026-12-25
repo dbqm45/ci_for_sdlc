@@ -73,7 +73,8 @@ z treści żądania, nagłówka ani adresu”, a decyzja 8 zmienia dzisiejsze dz
    - trasy konsoli DI Identity (`/api/suite/connections`, `/api/suite/model-connection/*`): `organization` w podpisanym
      adresie, bo tak każe kontrakt;
    - `POST /api/webhooks/channels`: opcjonalne `organization` w podpisanej treści, bez niego organizacja domyślna.
-     Przestrzeń musi należeć do tej organizacji. Tak samo DI Channels przyjmuje wiadomości od DI Decision;
+     Przestrzeń musi należeć do tej organizacji. Bez kont (`CI_AUTH_MODE` inny niż `accounts`) wskazana organizacja daje 404
+     `No organization <alias>`, a pytanie nie trafia do domyślnej przestrzeni instalacji. Tak samo DI Channels przyjmuje wiadomości od DI Decision;
    - `POST /api/webhooks/pdi`: `organization` w podpisanym zdarzeniu (kontrakt pdi 0.44.0, krok 9).
 
    Wariant: osobny sekret dla każdej pary organizacja–usługa. Ściślejszy, ale każda firma to ręczne sekrety w trzech
