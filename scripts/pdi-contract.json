@@ -135,6 +135,15 @@
         "examples/event-gate.decided.json": "packages/core/test/fixtures/pdi-contract/0.44.1/event-gate.decided.json",
         "examples/event-decision.recorded.json": "packages/core/test/fixtures/pdi-contract/0.44.1/event-decision.recorded.json"
       }
+    },
+    {
+      "version": "0.46.0",
+      "files": {
+        "fixtures/comment-noise/rules.json": "packages/core/test/fixtures/pdi-contract/0.46.0/comment-noise/rules.json",
+        "fixtures/comment-noise/cases.json": "packages/core/test/fixtures/pdi-contract/0.46.0/comment-noise/cases.json",
+        "story.schema.json": "packages/core/test/fixtures/pdi-contract/0.46.0/story.schema.json",
+        "examples/story.json": "packages/core/test/fixtures/pdi-contract/0.46.0/story.json"
+      }
     }
   ]
 }

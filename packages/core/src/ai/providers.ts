@@ -3,6 +3,7 @@ import { AnthropicBedrockMantle } from '@anthropic-ai/bedrock-sdk';
 import { OUTPUT_SCHEMA, SYSTEM_PROMPT, renderUserPrompt, type SemanticAnalyzer, type SemanticAnswer, type SemanticChallenge, type SemanticFinding, type SemanticInput, type SemanticOutput } from './types.js';
 import { isRecord, isStringArray, oneOf } from '../guards.js';
 import { REPHRASE_SCHEMA, REPHRASE_SYSTEM_PROMPT, parseRephraseOutput, renderRephrasePrompt, type RephraseInput, type RephraseOutput } from './rephrase.js';
+import { COMMENT_FINDINGS_SCHEMA, COMMENT_FINDINGS_SYSTEM_PROMPT, parseCommentFindingsOutput, renderCommentFindingsPrompt, type CommentFindingsInput, type CommentFindingsOutput } from './comment-findings.js';
 import type { AiUsage } from './usage.js';
 
 /** One structured call: the system prompt, the user prompt and the JSON schema of the answer. */
@@ -105,6 +106,11 @@ export class ClaudeAnalyzer implements SemanticAnalyzer {
     return { ...parseRephraseOutput(text), usage };
   }
 
+  async extractCommentFindings(input: CommentFindingsInput): Promise<CommentFindingsOutput> {
+    const { text, usage } = await this.call({ name: 'comment_findings', system: COMMENT_FINDINGS_SYSTEM_PROMPT, user: renderCommentFindingsPrompt(input), schema: COMMENT_FINDINGS_SCHEMA as unknown as Record<string, unknown>, maxTokens: 4000 }, this.fastModel);
+    return { ...parseCommentFindingsOutput(text), usage };
+  }
+
   private async call(c: StructuredCall, model = this.model): Promise<{ text: string; usage: AiUsage }> {
     // The server-side refusal fallback exists on the Claude API only; a gateway or Bedrock gets the plain request.
     const useFallback = this.provider === 'anthropic' && SERVER_FALLBACK_MODELS.has(model);
@@ -149,6 +155,12 @@ export class OpenAICompatibleAnalyzer implements SemanticAnalyzer {
   async rephrase(input: RephraseInput): Promise<RephraseOutput> {
     const { text, usage } = await this.call({ name: 'refinement_question', system: REPHRASE_SYSTEM_PROMPT, user: renderRephrasePrompt(input), schema: REPHRASE_SCHEMA as unknown as Record<string, unknown>, maxTokens: 1000 }, this.opts.fastModel);
     const out = parseRephraseOutput(text);
+    return usage ? { ...out, usage } : out;
+  }
+
+  async extractCommentFindings(input: CommentFindingsInput): Promise<CommentFindingsOutput> {
+    const { text, usage } = await this.call({ name: 'comment_findings', system: COMMENT_FINDINGS_SYSTEM_PROMPT, user: renderCommentFindingsPrompt(input), schema: COMMENT_FINDINGS_SCHEMA as unknown as Record<string, unknown>, maxTokens: 4000 }, this.opts.fastModel);
+    const out = parseCommentFindingsOutput(text);
     return usage ? { ...out, usage } : out;
   }
 
