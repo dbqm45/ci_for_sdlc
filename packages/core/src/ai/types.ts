@@ -1,5 +1,6 @@
 import type { Dimension, FindingCategory, Severity } from '../model.js';
 import type { RephraseInput, RephraseOutput } from './rephrase.js';
+import type { CommentFindingsInput, CommentFindingsOutput } from './comment-findings.js';
 import type { AiUsage } from './usage.js';
 
 /** One source the AI may cite. Ids are short handles (S1, S2…) mapped to entities. */
@@ -64,6 +65,8 @@ export interface SemanticAnalyzer {
   analyze(input: SemanticInput): Promise<SemanticOutput>;
   /** R2: one clear refinement question from a person's raw thought (absent: no suggestions, the wording stays). */
   rephrase?(input: RephraseInput): Promise<RephraseOutput>;
+  /** AN12: findings in an issue's comments, unchecked; `checkCommentFindings` decides what may be shown. */
+  extractCommentFindings?(input: CommentFindingsInput): Promise<CommentFindingsOutput>;
 }
 
 export const OUTPUT_SCHEMA = {

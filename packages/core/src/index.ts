@@ -25,6 +25,7 @@ export * from './ai/types.js';
 export * from './ai/providers.js';
 export * from './ai/gateway.js';
 export * from './ai/rephrase.js';
+export * from './ai/comment-findings.js';
 export * from './ai/usage.js';
 export * from './ai/eval.js';
 export { demoProject, DEMO_SCENARIOS } from './connectors/demo.js';
@@ -77,6 +78,7 @@ export {
   type MutationProblem,
   type MutationRead,
 } from './connectors/mutation.js';
+export { COMMENT_DROP_REASONS, COMMENT_NOISE_RULES, MAX_RAW_COMMENTS, commentsDigest, fetchJiraComments, filterComments, jiraCommentToRaw, type CommentDropReason, type CommentNoiseRules, type FilteredComments, type KeptComment, type RawComment } from './connectors/comments.js';
 export { MAX_API_OPERATIONS, MAX_OPENAPI_FILE_BYTES, OpenApiError, parseOpenApi, readOpenApi, type OpenApiProblem } from './connectors/openapi.js';
 export { DESIGN_STATES, DesignFormatError, parseDesignMd, type DesignFrameLink, type DesignRow } from './connectors/design.js';
 export { CHANGES_DIR, MAX_CHANGES, MAX_CHANGE_FILE_BYTES, RepoFileError, parseChange, readRepoChanges, type RepoChanges, type RepoProblem } from './connectors/repo.js';
