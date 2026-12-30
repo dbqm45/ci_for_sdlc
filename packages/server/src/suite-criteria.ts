@@ -46,10 +46,10 @@ export function criteriaOf(r: Pick<RequirementItem, 'acScenarios' | 'acceptanceC
   return (r.acScenarios ?? parseAcceptanceCriteria(r.acceptanceCriteria)).map((s) => ({ id: s.id, text: s.text }));
 }
 
-/** Why a token was refused: `401` when it is not a valid token of a service account, `403` when it lacks the role. */
+/** Why a token was refused: `401` when it is not a valid suite token, `403` when it may not read this, `400` for a bad request it names. */
 export class TokenRefused extends Error {
   constructor(
-    readonly status: 401 | 403,
+    readonly status: 400 | 401 | 403,
     message: string,
   ) {
     super(message);
@@ -110,8 +110,25 @@ export class ServiceTokenVerifier {
 
   /** The calling application's client id; throws `TokenRefused`, or an Error when the identity service cannot be read. */
   async check(authorization: string | undefined): Promise<string> {
+    const c = await this.claims(authorization, 'Send an access token of a suite service account: Authorization: Bearer <token>.');
+    const azp = text(c.azp);
+    // A service account's token, never a person's or an agent's (di-identity, src/auth/oidc.ts).
+    const service = !!azp && c.kind === undefined && text(c.client_id) === azp && text(c.preferred_username) === `service-account-${azp}`;
+    if (!service) throw new TokenRefused(403, 'Only a suite service account may read criteria.');
+    if (!this.clients.includes(azp)) throw new TokenRefused(403, `The application ${azp} may not read criteria.`);
+    const roles = strings(record(record(c.resource_access)?.[this.cfg.clientId])?.roles);
+    if (!roles.includes(SUITE_CRITERIA_ROLE)) throw new TokenRefused(403, `The service account needs the role ${this.cfg.clientId}:${SUITE_CRITERIA_ROLE}.`);
+    return azp;
+  }
+
+  /**
+   * The claims of a suite access token for this application: RS256 with a key of the issuer's JWKS, `iss`, `aud`,
+   * `exp`/`nbf`/`iat`. Who it belongs to is the caller's check. Throws `TokenRefused` (401), or an Error when the
+   * identity service cannot be read.
+   */
+  async claims(authorization: string | undefined, missing = 'Send a suite access token: Authorization: Bearer <token>.'): Promise<Record<string, unknown>> {
     const m = /^Bearer ([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(authorization ?? '');
-    if (!m) throw new TokenRefused(401, 'Send an access token of a suite service account: Authorization: Bearer <token>.');
+    if (!m) throw new TokenRefused(401, missing);
     const [, h, b, s] = m as unknown as [string, string, string, string];
     let header: Record<string, unknown>;
     let c: Record<string, unknown>;
@@ -130,13 +147,6 @@ export class ServiceTokenVerifier {
     if (typeof c.exp !== 'number' || c.exp + SKEW_S < now) throw new TokenRefused(401, 'The token has expired.');
     if ((typeof c.nbf === 'number' && c.nbf - SKEW_S > now) || (typeof c.iat === 'number' && c.iat - SKEW_S > now)) throw new TokenRefused(401, 'The token is not valid yet.');
     if (c.typ !== undefined && c.typ !== 'Bearer') throw new TokenRefused(401, 'The token is not an access token.');
-    const azp = text(c.azp);
-    // A service account's token, never a person's or an agent's (di-identity, src/auth/oidc.ts).
-    const service = !!azp && c.kind === undefined && text(c.client_id) === azp && text(c.preferred_username) === `service-account-${azp}`;
-    if (!service) throw new TokenRefused(403, 'Only a suite service account may read criteria.');
-    if (!this.clients.includes(azp)) throw new TokenRefused(403, `The application ${azp} may not read criteria.`);
-    const roles = strings(record(record(c.resource_access)?.[this.cfg.clientId])?.roles);
-    if (!roles.includes(SUITE_CRITERIA_ROLE)) throw new TokenRefused(403, `The service account needs the role ${this.cfg.clientId}:${SUITE_CRITERIA_ROLE}.`);
-    return azp;
+    return c;
   }
 }

@@ -96,8 +96,13 @@ const MACHINE_READS = new Set(['/api/suite/connections', '/api/suite/criteria', 
  * too; it changes nothing here (one short request to the organization's gateway, nothing kept).
  */
 const MACHINE_POSTS = new Set(['/api/suite/model-connection/check']);
-const isMachineRead = (req: FastifyRequest) =>
-  ((req.method === 'GET' || req.method === 'HEAD') && MACHINE_READS.has(routedPath(req.url))) || (req.method === 'POST' && MACHINE_POSTS.has(routedPath(req.url)));
+/** AN12 step 5: a story for the agent factory, read with a person's `tf login` token (suite-stories.ts). */
+const MACHINE_READ_PREFIXES = ['/api/suite/stories/'];
+const isMachineRead = (req: FastifyRequest) => {
+  const path = routedPath(req.url);
+  if (req.method === 'POST') return MACHINE_POSTS.has(path);
+  return (req.method === 'GET' || req.method === 'HEAD') && (MACHINE_READS.has(path) || MACHINE_READ_PREFIXES.some((p) => path.startsWith(p)));
+};
 /** Accounts mode: reachable without a session, so a browser can log in. */
 const LOGIN_READS = new Set([...OPEN_READS, '/api/auth/login', '/api/auth/suite/login', '/api/auth/suite/callback']);
 

@@ -83,6 +83,7 @@ const GLOBAL: Record<string, 'none' | 'organization' | 'first' | 'operator' | 's
   'POST /api/webhooks/channels': 'signed',
   'GET /api/suite/connections': 'signed',
   'GET /api/suite/criteria': 'signed',
+  'GET /api/suite/stories/:key': 'signed',
   'GET /api/suite/model-connection/models': 'signed',
   'POST /api/suite/model-connection/check': 'signed',
   'GET /api/suite/model-connection/status': 'signed',
