@@ -1,3 +1,4 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -193,6 +194,42 @@ describe('criteria for DI Quality with an organization token', () => {
     await send(ada, 'DELETE', `/api/tokens/${criteria.token.id}`);
     expect((await bearer('GET', `/api/suite/criteria?organization=acme&key=${key}`, criteria.secret)).statusCode).toBe(401);
     expect((await bearer('GET', `/api/suite/criteria?organization=acme&key=${key}`, `dit_${'B'.repeat(43)}`)).statusCode).toBe(401);
+  });
+});
+
+describe("a story for tf login's person in their organization (AN12 step 5)", () => {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
+  /** A person's token of `tf login` naming `organizations`, signed by the fake identity service below. */
+  const tfLogin = (organizations: string[]) => {
+    const now = Math.floor(Date.now() / 1000);
+    const input = `${b64({ alg: 'RS256', typ: 'JWT', kid: 'k1' })}.${b64({ iss: suite.issuer, aud: ['di-definition', 'di-identity'], azp: 'di-agent-factory-cli', typ: 'Bearer', sub: 'sub-bea', name: 'Bea Beta', iat: now, exp: now + 300, organization: organizations })}`;
+    return `${input}.${sign('sha256', Buffer.from(input), privateKey).toString('base64url')}`;
+  };
+  /** The suite's discovery and keys answered here; everything else by the fake Atlassian. */
+  const withSuiteKeys = () => {
+    const atlassian = globalThis.fetch;
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url === `${suite.issuer}/.well-known/openid-configuration`) return json({ issuer: suite.issuer, jwks_uri: `${suite.issuer}/certs` });
+      if (url === `${suite.issuer}/certs`) return json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1', use: 'sig' }] });
+      return atlassian(input, init);
+    });
+  };
+
+  it("ST-M1: a person of beta reads beta's story and never the first organization's", async () => {
+    const { ada, bea, workspace } = await secondOrg();
+    withSuiteKeys();
+    const key = await storyOf(bea, workspace);
+    const res = await bearer('GET', `/api/suite/stories/${key}?workspace=${workspace}`, tfLogin(['beta']));
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ organization: 'beta', workspace, key, findings: [] });
+    // The first organization's workspace is not beta's; acme is not in the token.
+    expect((await bearer('GET', `/api/suite/stories/${key}?organization=beta&workspace=default`, tfLogin(['beta']))).statusCode).toBe(404);
+    const acmeKey = await storyOf(ada, 'default');
+    expect((await bearer('GET', `/api/suite/stories/${acmeKey}?organization=acme`, tfLogin(['beta']))).statusCode).toBe(403);
+    expect((await bearer('GET', `/api/suite/stories/${acmeKey}?organization=acme`, tfLogin(['acme', 'beta']))).json()).toMatchObject({ organization: 'acme', workspace: 'default', key: acmeKey });
   });
 });
 

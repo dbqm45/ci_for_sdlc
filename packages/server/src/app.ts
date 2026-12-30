@@ -17,6 +17,7 @@ import { Alerts, databaseResponds, heartbeat } from './monitoring.js';
 import { LOCAL_PEOPLE, MemoryMailer, localBetaMode, shiftedClock } from './beta-local.js';
 import { PostHogSink, Usage, triggerOf, usageReport, type UsageEventName, type UsageSink } from './usage.js';
 import { SUITE_CALLBACK_PATH, SUITE_LOGIN_COOKIE, SuiteLogin, checkIssuer, suiteLoginConfig, type SuiteLoginConfig } from './suite-login.js';
+import { SUITE_STORIES_PER_MINUTE, SUITE_STORIES_PREFIX, storyOrganization, storyReader, suiteStory, type SuiteStory } from './suite-stories.js';
 import { SUITE_CRITERIA_PATH, SUITE_CRITERIA_PER_MINUTE, ServiceTokenVerifier, TokenRefused, criteriaClients, criteriaOf, type Criterion } from './suite-criteria.js';
 import { CALLBACK_PATH, ConnectError, STATE_COOKIE, connectConfigFromEnv, cookieValue, stateCookie, type ConnectConfig } from './connections.js';
 import type { Engine } from './engine.js';
@@ -1743,6 +1744,57 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
         ...(base && { url: `${base}/#${workspacePath(w.id === DEFAULT_WORKSPACE ? undefined : w.id)}/item/${encodeURIComponent(item.key)}` }),
         criteria: criteriaOf(item),
       };
+    },
+  );
+
+  // A story for the agent factory (AN12 step 5, src/suite-stories.ts): tf's intake reads its criteria and the findings
+  // people accepted from its comments with the person's `tf login` token, which carries this application's audience
+  // without its roles. A machine route like the two above (http.ts, MACHINE_READ_PREFIXES); only an organization the
+  // token names and this installation serves; anything else is a 403 or a 404.
+  const suiteStoriesAllowed = applicationLimiter(SUITE_STORIES_PER_MINUTE, 60_000);
+  app.get<{ Params: { key: string }; Querystring: { organization?: unknown; workspace?: unknown } }>(
+    `${SUITE_STORIES_PREFIX}:key`,
+    { schema: { hide: true } },
+    async (req, reply): Promise<SuiteStory | void> => {
+      if (!suiteCfg || !criteriaTokens) return notFound(req, reply);
+      if (!suiteStoriesAllowed(req.ip, Date.now())) throw httpError(429, 'Too many requests from this client; try again in a minute.', { 'retry-after': '60' });
+      const authorization = typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined;
+      let organization: string;
+      try {
+        const reader = storyReader(await criteriaTokens.claims(authorization, 'Sign in with tf login and send its token: Authorization: Bearer <token>.'));
+        organization = storyOrganization(reader, req.query.organization);
+      } catch (e) {
+        if (e instanceof TokenRefused) throw httpError(e.status, e.message, e.status === 401 ? { 'www-authenticate': 'Bearer' } : undefined);
+        req.log.warn(`The suite's keys could not be read: ${e instanceof Error ? e.message : String(e)}`);
+        throw httpError(503, 'The suite identity service cannot be reached; try again later.', { 'retry-after': '60' });
+      }
+      const workspace = req.query.workspace === undefined ? DEFAULT_WORKSPACE : typeof req.query.workspace === 'string' ? req.query.workspace : '';
+      const key = req.params.key;
+      if (!new RegExp(WORKSPACE_ID_PATTERN).test(workspace)) throw httpError(400, 'workspace must be a workspace id such as mobile.');
+      if (key.length > 64 || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(key)) throw httpError(400, 'key must be a work item key such as PAY-123.');
+      reply.header('cache-control', 'no-store');
+      // The installation's own suite organization holds the first organization's workspaces (all of them in token mode);
+      // another organization of the installation is found by its alias.
+      const orgId = accounts.enabled ? accounts.allOrgs().find((o) => suiteAliasOf(o.id, suiteCfg.organization) === organization)?.id : undefined;
+      const pool = organization === suiteCfg.organization ? access.firstWorkspaces() : orgId ? access.workspacesOf(orgId) : [];
+      const w = pool.find((x) => x.id === workspace);
+      if (!w) throw httpError(404, `No workspace ${workspace} in the suite organization ${organization}.`);
+      try {
+        if (!w.engine.state.context) await ensure(w.engine);
+      } catch (e) {
+        req.log.warn(`Workspace ${w.id} could not be read for a story: ${e instanceof Error ? e.message : String(e)}`);
+        throw httpError(503, 'The workspace cannot be read now; try again later.', { 'retry-after': '60' });
+      }
+      const item = w.engine.state.context?.requirements.find((r) => r.key === key);
+      if (!item) throw httpError(404, `No work item ${key} in workspace ${workspace}.`);
+      const base = connect.publicUrl?.replace(/\/+$/, '');
+      return suiteStory({
+        organization,
+        workspace: w.id,
+        item,
+        findings: (await w.store.commentFindings())[item.key],
+        ...(base && { url: `${base}/#${workspacePath(w.id === DEFAULT_WORKSPACE ? undefined : w.id)}/item/${encodeURIComponent(item.key)}` }),
+      });
     },
   );
 
