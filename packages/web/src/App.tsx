@@ -214,7 +214,7 @@ export function App() {
     void refresh();
     // Live updates: server pushes an event after every analysis (schedule, webhook, other users).
     // Read with fetch, not EventSource, so the read token (CI_READ_TOKEN) goes in a header (lib/sse.ts).
-    return subscribeEvents(workspaceApi('/api/events'), { analysis: () => void refresh(), status: (data) => setRunning(!!JSON.parse(data).running) }, { token: readToken });
+    return subscribeEvents(workspaceApi('/api/events'), { analysis: () => void refresh(), comments: () => void refresh(), status: (data) => setRunning(!!JSON.parse(data).running) }, { token: readToken });
   }, [refresh, ws, ready]);
 
   // A beta team on the demo project is told so (docs/BETA-LOCAL.md §4); read again after every change.

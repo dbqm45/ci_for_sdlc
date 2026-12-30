@@ -14,7 +14,7 @@ export interface Settings {
   /** `claimPack`: the domain vocabulary of claims (CON-001 conflicts); optional in settings saved before it existed. */
   project: { key: string; name: string; claimPack?: ClaimPackId };
   integrations: {
-    jira: { enabled: boolean; baseUrl: string; email: string; projectKey: string; acceptanceCriteriaField?: string; storyPointsField?: string; releaseLineSource?: ReleaseLineSource; releaseLabelPrefix?: string; releaseLineField?: string; flagLabelPrefix?: string; flagField?: string; changeLabelPrefix?: string; jqlFilter?: string; issueTypeMap?: Record<string, IssueType> };
+    jira: { enabled: boolean; baseUrl: string; email: string; projectKey: string; acceptanceCriteriaField?: string; storyPointsField?: string; releaseLineSource?: ReleaseLineSource; releaseLabelPrefix?: string; releaseLineField?: string; flagLabelPrefix?: string; flagField?: string; changeLabelPrefix?: string; jqlFilter?: string; issueTypeMap?: Record<string, IssueType>; readComments?: boolean };
     confluence: { enabled: boolean; baseUrl: string; email: string; spaceKeys: string[] };
     figma: { enabled: boolean; fileKeys: string[] };
     /** tf's reconstruction from code (`reconstruction.json`, connectors/reconstruction.ts), read from the server's disk. */

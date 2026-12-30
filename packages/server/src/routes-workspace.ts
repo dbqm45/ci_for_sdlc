@@ -7,10 +7,11 @@ import { proposalEvent, recordAutoClose } from './auto-close.js';
 import { BUDGET_PREFIX, effectiveAi } from './ai-budget.js';
 import { withRepoDecisions, type Engine } from './engine.js';
 import { actorOf, httpError } from './http.js';
+import { CommentFindingError, commentFindingsView, decideCommentFinding, type CommentFindingAction } from './comment-findings.js';
 import { addQuestion, decideWording, mayDecideWording, suggestWording, type WordingAction } from './questions.js';
 import { changeQuestionGroup, type GroupAction } from './question-groups.js';
 import { setMeToo } from './me-too.js';
-import { MUTATION, READ_POST, answerActionBody, checkBody, answerParams, approveBody, atlassianSiteBody, decisionBody, figmaTokenBody, errors, humanQuestionBody, humanQuestionParams, idParams, meTooBody, meTooParams, questionGroupBody, questionGroupParams, impactQuery, itemKeyParams, settingsBody, withdrawBody, wordingActionBody } from './schemas.js';
+import { MUTATION, READ_POST, answerActionBody, checkBody, answerParams, approveBody, commentFindingBody, commentFindingParams, atlassianSiteBody, decisionBody, figmaTokenBody, errors, humanQuestionBody, humanQuestionParams, idParams, meTooBody, meTooParams, questionGroupBody, questionGroupParams, impactQuery, itemKeyParams, settingsBody, withdrawBody, wordingActionBody } from './schemas.js';
 import { deepMerge, type AuditEntry, type Settings } from './store.js';
 import type { Workspace } from './workspaces.js';
 
@@ -41,6 +42,9 @@ interface CheckBody {
   relatedKeys?: string[];
   ai?: boolean;
 }
+
+/** Callers that are not a person: they never accept or strike a finding from comments (AN12, decision 3). */
+const MACHINES = new Set(['read_token', 'org_token', 'pdi_signature', 'channels_signature']);
 
 /** Only leaf work items are approved; feature and epic readiness is derived from their stories. */
 const APPROVABLE = new Set(['story', 'bug']);
@@ -133,8 +137,35 @@ export async function workspaceRoutes(app: FastifyInstance, { of, access, connec
       decisionHistory: decisions.filter((d) => d.itemKey === item.key && d.status !== 'active'),
       approval: approvals.find((a) => a.itemKey === item.key),
       drift: (await store.driftLog()).filter((d) => d.impactedItems.includes(item.key)).slice(-30).reverse(),
+      commentFindings: commentFindingsView((await store.commentFindings())[item.key]),
     };
   });
+
+  // ------------------------------------------------------------------ findings from comments (AN12)
+  /**
+   * A person accepts or strikes a finding the model proposed from the story's comments, or takes that back. Only a
+   * person decides (decision 3, DI4): a machine token or another service's signature is refused.
+   */
+  app.post<{ Params: { key: string; id: string }; Body: { action: CommentFindingAction; by?: string } }>(
+    '/items/:key/comment-findings/:id',
+    { schema: { summary: 'Accept or strike a finding proposed from the comments of a story', params: commentFindingParams, body: commentFindingBody, response: errors(403, 404, 409, 422), ...MUTATION } },
+    async (req) => {
+      const { store } = of(req);
+      if (req.principal && MACHINES.has(req.principal)) throw httpError(403, 'Only a person accepts or strikes a finding from comments');
+      const by = who(req, req.body);
+      const person = { name: by.actor, ...(req.account?.suiteSub && { id: req.account.suiteSub }) };
+      let finding;
+      try {
+        finding = await decideCommentFinding(store, req.params.key, req.params.id, req.body.action, person);
+      } catch (e) {
+        if (e instanceof CommentFindingError) throw httpError(e.statusCode, e.message);
+        throw e;
+      }
+      const verb = req.body.action === 'accept' ? 'accepted' : req.body.action === 'strike' ? 'struck' : 'reopened';
+      await store.audit({ at: new Date().toISOString(), kind: 'comment_finding', ...by, summary: `${req.params.key}: finding from comment ${finding.source.ref} ${verb} (${finding.kind})` });
+      return { finding, commentFindings: commentFindingsView((await store.commentFindings())[req.params.key]) };
+    },
+  );
 
   app.get<{ Params: { key: string } }>('/items/:key/graph', { schema: { params: itemKeyParams, response: errors(404, 422) } }, async (req) => {
     const { engine } = of(req);
@@ -711,13 +742,16 @@ export async function workspaceRoutes(app: FastifyInstance, { of, access, connec
     const send = (event: string) => (data: unknown) => write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     const onAnalysis = send('analysis');
     const onStatus = send('status');
+    const onComments = send('comments');
     engine.on('analysis', onAnalysis);
     engine.on('status', onStatus);
+    engine.on('comments', onComments);
     const ping = setInterval(() => write(': ping\n\n'), 25_000);
     const stop = () => {
       clearInterval(ping);
       engine.off('analysis', onAnalysis);
       engine.off('status', onStatus);
+      engine.off('comments', onComments);
     };
     req.raw.on('close', stop);
   });

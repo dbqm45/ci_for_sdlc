@@ -195,6 +195,11 @@ export function Settings() {
             {!s.integrations.jira.flagField && <Field label="Feature flag label prefix"><input className="input" placeholder="flag:" value={s.integrations.jira.flagLabelPrefix ?? ''} onChange={(e) => set('integrations.jira.flagLabelPrefix', e.target.value || undefined)} /></Field>}
             <Field label="pdi change label prefix"><input className="input" placeholder="change:" value={s.integrations.jira.changeLabelPrefix ?? ''} onChange={(e) => set('integrations.jira.changeLabelPrefix', e.target.value || undefined)} /></Field>
             <Field label="Additional JQL (optional)"><input className="input" placeholder="AND statusCategory != Done" value={s.integrations.jira.jqlFilter ?? ''} onChange={(e) => set('integrations.jira.jqlFilter', e.target.value || undefined)} /></Field>
+            <Check
+              label="Read the stories' comments: the model proposes rejected options, non-goals and decisions, each with its quote, for a Member to accept (uses the AI limit)"
+              v={s.integrations.jira.readComments === true}
+              on={(v) => set('integrations.jira.readComments', v || undefined)}
+            />
             <IssueTypeMap value={s.integrations.jira.issueTypeMap ?? {}} onChange={(m) => set('integrations.jira.issueTypeMap', m)} />
           </Integration>
           <Integration title="Confluence" source="confluence" enabled={s.integrations.confluence.enabled} onToggle={(v) => set('integrations.confluence.enabled', v)} badges={oauth ? atlassianBadge : secret('CONFLUENCE_API_TOKEN')}>

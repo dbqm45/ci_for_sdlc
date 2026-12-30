@@ -30,6 +30,8 @@ const ROUTE_ROLES: Record<string, Role> = {
   'POST /items/:key/question-groups/:groupId': 'member',
   // R4: anyone says an open question is theirs too (a count of people, never a ranking).
   'POST /items/:key/findings/:findingId/me-too': 'member',
+  // AN12: a Member (the suite's editor) accepts or strikes a finding proposed from the story's comments; a person only.
+  'POST /items/:key/comment-findings/:id': 'member',
   'POST /changes/:change/request-approval': 'member',
   // D9: anyone on the team refreshes the read-only copy of the suite decisions from pdi.
   'POST /suite-decisions/refresh': 'member',

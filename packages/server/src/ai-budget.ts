@@ -243,5 +243,14 @@ export function budgeted(inner: SemanticAnalyzer, budget: AiBudget, workspace: s
         return out;
       },
     }),
+    ...(inner.extractCommentFindings && {
+      async extractCommentFindings(input: Parameters<NonNullable<SemanticAnalyzer['extractCommentFindings']>>[0]) {
+        const s = budget.status(workspace);
+        if (s.exhausted) throw new AiBudgetExceededError(budgetMessage(s));
+        const out = await inner.extractCommentFindings!(input);
+        await budget.record(workspace, out.usage ? aiCallCost(out.usage, price) : undefined);
+        return out;
+      },
+    }),
   };
 }

@@ -3,6 +3,7 @@ import type { ContextRef, Finding, ItemAnalysis } from '@ci/core';
 import { useApp } from '../App';
 import { api, currentUser, currentWorkspace, type GraphData, type ItemDetail, errMsg } from '../api';
 import { FindingCard, GroupProposalBox, QuestionBox } from '../components/FindingCard';
+import { CommentFindings } from '../components/CommentFindings';
 import { GraphView } from '../components/GraphView';
 import { SuiteDecisions } from '../components/SuiteDecisions';
 import { Modal } from '../components/Modal';
@@ -17,7 +18,7 @@ type Tab = 'findings' | 'challenge' | 'states' | 'context' | 'claims' | 'history
 
 /** `focusFinding`: a finding to scroll to (`#/item/KEY/FINDING`, the link pdi keeps for a decision, A2b). */
 export function ItemPage({ itemKey, focusFinding }: { itemKey: string; focusFinding?: string }) {
-  const { navigate, toast, refresh, version, analysis } = useApp();
+  const { navigate, toast, refresh, version, analysis, me } = useApp();
   const [d, setD] = useState<ItemDetail>();
   const [err, setErr] = useState<string>();
   const [tab, setTab] = useState<Tab>('findings');
@@ -310,6 +311,8 @@ export function ItemPage({ itemKey, focusFinding }: { itemKey: string; focusFind
               </div>
             </Frame>
           )}
+
+          <CommentFindings itemKey={a.key} data={d.commentFindings} me={me} toast={toast} onChanged={(commentFindings) => setD({ ...d, commentFindings })} />
 
           {a.rollup && <EpicRollup a={a} children={d.children} navigate={navigate} />}
           {a.releasePlan && <ReleasePlanPanel a={a} children={d.children} navigate={navigate} />}
