@@ -150,6 +150,18 @@ Workspace „Checkout” odtwarza przykłady z koncepcji produktu:
 - **State machine & User Journey Coverage** — wymagane stany UI (z AC i wykrytych cech feature'u) vs wymagania vs Figma; pokrycie ścieżek użytkownika.
 - **Adversarial review („Challenge this feature”)** — pytania o scenariusze, których specyfikacja nie obejmuje (lost response, double click, session expiry, HTTP 500, …). Pytania już rozwiązane przez Jira/Confluence/decyzję są oznaczane jako odpowiedziane, ze wskazaniem źródła.
 - **Pytania od ludzi (R1–R4, [`docs/REFINEMENT-PLAN.md`](docs/REFINEMENT-PLAN.md))** — każdy w zespole dodaje pytanie albo myśl przy historyjce (na stronie albo w Slacku przez DI Channels); liczy się do gotowości po przyjęciu przez PO. Gdy przestrzeń ma AI, po zapisaniu pytania model proponuje w tle jedno jasne pytanie refinementowe; autor je przyjmuje, poprawia albo zostawia swoje, a jego oryginalne słowa zostają przy pytaniu na zawsze. Tekst przechodzi przez redakcję danych i limit znaków jak każde źródło; propozycja, która dopisuje liczbę, klucz zgłoszenia, link albo adres spoza tekstu autora, nie jest pokazywana. Bez AI pytanie zostaje w brzmieniu autora. Ocena: `npm run eval:rephrase` (zestaw w `packages/core/evals/rephrase.cases.json`). Pytania o to samo (ludzi i silnika) strona proponuje połączyć, z listą wspólnych słów jako uzasadnieniem; łączy człowiek, a każde pytanie zostaje pod wiodącym w słowach i z nazwiskiem autora, z możliwością odłączenia i cofnięcia. Pytanie, na które odpowiada już wcześniejsza decyzja, dostaje ją jako propozycję odpowiedzi z cytatem. Pytanie można odłożyć do daty (R4): do tego dnia nie liczy się do gotowości, potem wraca otwarte. Przy każdym otwartym pytaniu można powiedzieć „to też moje pytanie”; strona pokazuje, ile osób za nim stoi, bez rankingu.
+- **Ustalenia z komentarzy (AN12, kontrakt di-contract 0.46.0)** — z przełącznikiem admina *Settings → Jira → Read
+  the stories' comments* (tylko tryb live z Jirą i modelem AI; liczy się do limitu AI) każda synchronizacja czyta
+  komentarze historyjek i błędów, które zmieniły się od ostatniego odczytu (najwyżej 40 na przebieg). Szum odsiewają
+  reguły, bez modelu: boty, „+1”, zmiany statusu, cytaty i podpisy (ten sam zestaw `contract/fixtures/comment-noise/`
+  co w tf); model jest pytany tylko wtedy, gdy przefiltrowane komentarze się zmieniły. Proponuje pozycje `rejected`
+  (odrzucony wariant), `non_goal` (czego historyjka nie robi) i `decision` (jak to zrobić), każdą z dosłownym cytatem,
+  numerem komentarza, autorem i dniem; propozycja z cytatem, którego w komentarzu nie ma, jest odrzucana. Sekcja
+  *From comments* na stronie historyjki: **Accept** / **Strike** / **Undo** (rola Member i wyżej, tylko człowiek —
+  token maszynowy dostaje 403), każda zmiana w audycie; skreślona pozycja nie wraca przy następnym odczycie. Kryterium
+  akceptacji nigdy nie powstaje z komentarza. Na zewnątrz wychodzą tylko pozycje przyjęte: trasa
+  `GET /api/suite/stories/<KLUCZ>` dla fabryki agentów (`intake.py definition` w tf, token z `tf login`). Plan:
+  `docs/plan-an12-ustalenia-z-komentarzy.md` w repozytorium pdi.
 - **Questions → Human Decisions** — każde pytanie ma opcje + „Other”; decyzja (lub „accept risk” / „not applicable”) zamyka finding, trafia do logu decyzji i sama staje się źródłem claims (np. decyzja „idempotency key” ujawni, że dokumentacja API jej przeczy).
 - **Feature Readiness** — wymiary (Requirements, Design, Documentation, Architecture, User Journeys, Error Handling, Dependencies), status 🟢/🟡/🔴; finding krytyczny zmienia status niezależnie od średniej.
 - **Epic / Story / Task / Bug** — osobne modele analizy (rollup epiku, pokrycie AC przez taski, kompletność bug reportu, root cause).
@@ -291,6 +303,7 @@ Konfiguracja: [`packages/mcp/README.md`](packages/mcp/README.md).
 | POST | `/api/items/:key/questions/:id/wording` | proponowane przez AI brzmienie pytania: `accept`, `edit` (z `text`) albo `reject`; decyduje autor albo Admin (R2) |
 | POST | `/api/items/:key/findings/:findingId/me-too` | „to też moje pytanie” (`mine: true`) albo jego cofnięcie (`mine: false`) przy otwartym pytaniu (R4) |
 | POST | `/api/items/:key/question-groups/:groupId` | grupa pytań o to samo: `merge` albo `reject` propozycji, `split` (z `findingId`) albo `undo` połączenia (R3) |
+| POST | `/api/items/:key/comment-findings/:id` | pozycja z komentarzy historyjki (AN12): `accept`, `strike` albo `undo`; tylko osoba (rola Member i wyżej), token maszynowy — 403, już tak rozstrzygnięta — 409 |
 | POST | `/api/decisions/:id/reopen` | ponowne otwarcie ustalenia zamkniętego odpowiedzią ze źródła |
 | GET | `/api/decisions/acceptance` | odsetek propozycji przyjętych bez zmian (ostatnie 30, progi pdi) |
 | GET | `/api/impact?q=` | analiza wpływu |
