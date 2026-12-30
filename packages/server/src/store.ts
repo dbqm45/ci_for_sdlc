@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { DEFAULT_POLICY, errorMessage, normalizeDecision, summarizeAiCalls, type AiCallRecord, type AiUsageRow, type Approval, type AutoCloseEvent, type HumanQuestion, type QuestionGroup, type MeToo, type Decision, type StoredDecision, type DriftEvent, type IssueType, type PdiEvent, type ProjectContext, type SemanticOutput, type Settings, type Snapshot, type SuiteDecisionCache } from '@ci/core';
 import { FileBackend, type Backend } from './backend.js';
+import type { CommentFindingsState } from './comment-findings.js';
 import type { Principal } from './http.js';
 import { pruneToSchema, settingsBody } from './schemas.js';
 
@@ -90,7 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export interface AuditEntry {
   at: string;
-  kind: 'ai_call' | 'decision' | 'decision_removed' | 'decision_withdrawn' | 'approval' | 'approval_removed' | 'analysis' | 'settings' | 'webhook' | 'demo_change' | 'connection' | 'pdi' | 'auto_close' | 'workspace' | 'member' | 'access' | 'question' | 'question_accepted';
+  kind: 'ai_call' | 'decision' | 'decision_removed' | 'decision_withdrawn' | 'approval' | 'approval_removed' | 'analysis' | 'settings' | 'webhook' | 'demo_change' | 'connection' | 'pdi' | 'auto_close' | 'workspace' | 'member' | 'access' | 'question' | 'question_accepted' | 'comment_finding';
   /** A display name; `via` is how the change was authorized (admin token or a loopback client). */
   actor: string;
   via?: Principal;
@@ -373,6 +374,13 @@ export class Store {
   }
   updateSuiteDecisions(fn: (cache: SuiteDecisionCache) => SuiteDecisionCache | void) {
     return this.update<SuiteDecisionCache>('suite-decisions.json', { decisions: [] }, suiteCacheShape, fn, true);
+  }
+  /** AN12: findings proposed from stories' comments and people's decisions on them (no comment text is kept). */
+  commentFindings() {
+    return this.readJson<CommentFindingsState>('comment-findings.json', {}, recordOf<CommentFindingsState[string]>());
+  }
+  updateCommentFindings(fn: (all: CommentFindingsState) => CommentFindingsState | void) {
+    return this.update<CommentFindingsState>('comment-findings.json', {}, recordOf<CommentFindingsState[string]>(), fn, true);
   }
   /** Events waiting for delivery to pdi, with their retry state. */
   pdiOutbox() {

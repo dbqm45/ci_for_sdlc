@@ -31,6 +31,7 @@ export const settingsBody = obj({
       flagField: str(100),
       changeLabelPrefix: str(50),
       jqlFilter: str(4000),
+      readComments: bool,
       issueTypeMap: { type: 'object', maxProperties: 100, propertyNames: { minLength: 1, maxLength: 100, pattern: '\\S' }, additionalProperties: { enum: ISSUE_TYPES } },
     }),
     confluence: obj({ enabled: bool, baseUrl: str(500), email: str(320), spaceKeys: strings }),
@@ -128,6 +129,9 @@ export const approvalRequestBody = { ...obj({ by: str(200), note: str(500) }), n
 /** R1: a question a person adds to a work item; the author comes from the session. */
 export const humanQuestionBody = obj({ text: str(2000, { minLength: 1 }), link: str(500), by: str(200) }, ['text']);
 export const humanQuestionParams = obj({ key: str(64, { pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }), id: str(64, { pattern: '^hq-[a-f0-9]{12}$' }) }, ['key', 'id']);
+/** AN12: a finding proposed from a story's comments, and what a person does with it. */
+export const commentFindingParams = obj({ key: str(64, { pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }), id: str(64, { pattern: '^cf:[a-z0-9]{1,32}$' }) }, ['key', 'id']);
+export const commentFindingBody = obj({ action: { enum: ['accept', 'strike', 'undo'] }, by: str(200) }, ['action']);
 /** R2: the author takes, edits or rejects the AI's suggested wording of their question. */
 export const wordingActionBody = obj({ action: { enum: ['accept', 'edit', 'reject'] }, text: str(2000), by: str(200) }, ['action']);
 /** R4: "this is my question too" on an open question of the item, or taking it back. */

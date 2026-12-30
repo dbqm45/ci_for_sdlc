@@ -222,6 +222,7 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     if (aiPlatform) w.engine.aiPlatform = { config: aiPlatform, budget: aiBudget, workspace: w.id };
     // AN14: the organization's model, for the workspaces of the installation's suite organization (decided at each call).
     w.engine.suiteModel = (effort) => modelChoiceOf(w, effort);
+    w.engine.background = inBackground;
     /** A2b: decided A2a steps go to pdi's registry as decision.recorded, with the item's CHG from its `change:` label. */
     w.sink = async (steps) => {
       const link = pdiOf(access.organizationOf(w));

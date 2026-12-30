@@ -117,6 +117,22 @@ describe('the monthly limit', () => {
     await expect(a.analyze(input)).rejects.toThrow(/AI paused: this workspace reached its monthly AI limit \(\$0\.05, spent \$0\.08 in \d{4}-\d{2}\)/);
     expect(inner.analyze).toHaveBeenCalledTimes(2);
   });
+
+  it('AIB-03b: reading comments (AN12) counts against the same limit, and an analyzer without it gets none', async () => {
+    const b = new AiBudget(new FileBackend(tmp()), 0.05);
+    await b.init();
+    const usage = { inputTokens: 10_000, outputTokens: 2_000, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const extract = vi.fn(async () => ({ findings: [], usage }));
+    const inner: SemanticAnalyzer = { provider: 'bedrock', model: 'eu.anthropic.claude-sonnet-5-5-v1:0', analyze: vi.fn(), extractCommentFindings: extract };
+    const a = budgeted(inner, b, 'team-a', {});
+    const input = { itemKey: 'PAY-1', itemTitle: 't', comments: [] };
+    await a.extractCommentFindings!(input);
+    await a.extractCommentFindings!(input);
+    expect(b.status('team-a').spentUsd).toBeCloseTo(0.08, 10);
+    await expect(a.extractCommentFindings!(input)).rejects.toBeInstanceOf(AiBudgetExceededError);
+    expect(extract).toHaveBeenCalledTimes(2);
+    expect(budgeted({ provider: 'x', model: 'y', analyze: vi.fn() }, b, 'team-a', {}).extractCommentFindings).toBeUndefined();
+  });
 });
 
 describe('the server', () => {

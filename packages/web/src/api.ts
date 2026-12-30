@@ -24,7 +24,27 @@ export interface ItemDetail {
   decisionHistory: Decision[];
   approval?: Approval;
   drift: DriftEvent[];
+  /** AN12: findings proposed from the story's Jira comments; absent until its comments were read. */
+  commentFindings?: CommentFindings;
 }
+
+/** AN12: a finding the model proposed from one comment, and what a person did with it. */
+export interface CommentFinding {
+  id: string;
+  kind: 'rejected' | 'non_goal' | 'decision';
+  text: string;
+  source: { kind: 'comment'; ref: string; author: string; at: string; quote: string };
+  status: 'proposed' | 'accepted' | 'struck';
+  proposedAt: string;
+  decidedBy?: { name: string; id?: string };
+  decidedAt?: string;
+}
+export interface CommentFindings {
+  readAt?: string;
+  error?: string;
+  findings: CommentFinding[];
+}
+export type CommentFindingAction = 'accept' | 'strike' | 'undo';
 
 export interface GraphData {
   center: string;
@@ -254,6 +274,9 @@ export const api = {
   unapprove: (key: string) => req<AnalysisResult>('DELETE', `/api/items/${encodeURIComponent(key)}/approve`),
   decide: (d: Omit<NewDecision, 'decidedAt'> & { reason?: string }) => req<{ decision: Decision; item: ItemAnalysis }>('POST', '/api/decisions', d),
   /** R1: a question or thought a person adds to a work item; the server takes the author from the session. */
+  /** AN12: a person accepts or strikes a finding proposed from the story's comments, or takes that back. */
+  decideCommentFinding: (key: string, id: string, action: CommentFindingAction, by: string) =>
+    req<{ finding: CommentFinding; commentFindings: CommentFindings }>('POST', `/api/items/${encodeURIComponent(key)}/comment-findings/${encodeURIComponent(id)}`, { action, by }),
   askQuestion: (key: string, text: string, link: string | undefined, by: string) => req<{ item: ItemAnalysis }>('POST', `/api/items/${encodeURIComponent(key)}/questions`, { text, ...(link && { link }), by }),
   /** R1: the Product Owner accepts a question; from then on it counts for readiness. */
   acceptQuestion: (key: string, id: string, by: string) => req<{ item: ItemAnalysis }>('POST', `/api/items/${encodeURIComponent(key)}/questions/${encodeURIComponent(id)}/accept`, { by }),

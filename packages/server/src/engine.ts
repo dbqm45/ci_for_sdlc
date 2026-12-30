@@ -14,6 +14,7 @@ import {
   fetchConfluence,
   fetchFigma,
   fetchJira,
+  fetchJiraComments,
   readReconstruction,
   readRepoChanges,
   readOpenApi,
@@ -34,6 +35,7 @@ import {
 } from '@ci/core';
 import { BUDGET_PREFIX, budgeted, effectiveAi, type AiBudget, type AiPlatformConfig } from './ai-budget.js';
 import type { ModelChoice } from './suite-model.js';
+import { readsComments, refreshCommentFindings, type RefreshOutcome } from './comment-findings.js';
 import { proposalEvent, recordAutoClose, type AutoCloseSink } from './auto-close.js';
 import { storedFigmaToken, type AtlassianConnection } from './connections.js';
 import type { Principal } from './http.js';
@@ -100,6 +102,10 @@ export class Engine extends EventEmitter {
    * message, never another organization's token. The platform's model (CI_AI_*) stays for everyone.
    */
   sharedSecrets: () => boolean = () => true;
+  /** Work that must not hold an analysis but must finish before the server closes; set by buildApp. */
+  background?: (work: Promise<unknown>) => void;
+  /** AN12: the pass over the stories' comments started by the last analysis, while it runs (one at a time). */
+  commentsRun?: Promise<RefreshOutcome | undefined>;
 
   /** `atlassian`: set in CI_CONNECT_MODE=oauth; Jira and Confluence then use its token instead of JIRA_API_TOKEN. */
   constructor(
@@ -318,6 +324,7 @@ export class Engine extends EventEmitter {
       await this.store.audit({ at: result.analyzedAt, kind: 'analysis', actor: 'system', summary: `Analysis (${reason}): ${result.counts.critical} critical, ${result.counts.needsAttention} need attention, ${result.drift.length} drift events in ${result.durationMs} ms` });
 
       this.state = { result, graph, context, running: false, lastReason: reason, repoProblems: this.state.repoProblems };
+      this.startCommentFindings(settings, context, analyzer);
       this.emit('analysis', { at: result.analyzedAt, reason, drift: result.drift.length });
       this.emit('status', { running: false });
       return result;
@@ -327,6 +334,39 @@ export class Engine extends EventEmitter {
       this.emit('status', { running: false, error: this.state.lastError });
       throw e;
     }
+  }
+
+  /**
+   * AN12: after an analysis, the stories whose Jira issue changed have their comments read and, when the filtered
+   * comments changed, the model proposes findings (comment-findings.ts). It never holds the analysis; a pass already
+   * running is not started twice. The story screen hears of new proposals through the `comments` event.
+   */
+  private startCommentFindings(settings: Settings, context: ProjectContext, analyzer: SemanticAnalyzer | undefined) {
+    if (this.commentsRun || this.repo || !readsComments(settings)) return;
+    const run = (async () => {
+      const jira = await this.jiraCredentials(settings);
+      const outcome = await refreshCommentFindings({ store: this.store, settings, context, analyzer, readComments: (key) => fetchJiraComments(jira, key) });
+      if (outcome.read) this.emit('comments', { read: outcome.read, modelCalls: outcome.modelCalls });
+      return outcome;
+    })()
+      .catch(async (e) => {
+        await this.store.audit({ at: new Date().toISOString(), kind: 'comment_finding', actor: 'system', summary: `Reading stories' comments failed: ${errorMessage(e).slice(0, 300)}` });
+        return undefined;
+      })
+      .finally(() => (this.commentsRun = undefined));
+    this.commentsRun = run;
+    this.background?.(run);
+  }
+
+  /** Jira's credentials as the sync uses them: the organization's Atlassian connection, else the server's token. */
+  private async jiraCredentials(settings: Settings) {
+    const jira = settings.integrations.jira;
+    const oauth = this.atlassian ? await this.atlassian.accessFor() : undefined;
+    if (oauth) return { ...jira, apiToken: '', oauth };
+    if (!this.sharedSecrets()) throw new Error("Jira: this organization has no connection of its own. The server's shared token serves only the default organization.");
+    const apiToken = process.env.JIRA_API_TOKEN;
+    if (!apiToken) throw new Error('Missing environment variable JIRA_API_TOKEN');
+    return { ...jira, apiToken };
   }
 
   async approve(key: string, { actor: by, via }: { actor: string; via?: Principal }, forced?: { reason: string }, pdiDecision?: string) {
