@@ -469,8 +469,9 @@ describe('decision.recorded for every decision (D5, contract 0.17.0)', () => {
 // of it are read. 0.23.0 dropped `status: reverted` from decisions; ci_for_sdlc never sends a decision status, so
 // nothing changes. 0.28.0–0.34.0 only add (tests.completed, connections-summary, problem.reported, source.kind agent,
 // service-catalog, a decision's optional authority, which ci_for_sdlc does not send). 0.44.0 adds the optional
-// `organization` of the envelope (below); 0.44.1 only rewords model-connection `auth`.
-describe.each(['0.27.0', '0.32.0', '0.34.0', '0.44.1'])('pdi contract %s: events sent and received stay valid', (version) => {
+// `organization` of the envelope (below); 0.44.1 only rewords model-connection `auth`. 0.45.0–0.47.0 only add
+// (agent permissions, a story's comment findings, `failures[].flaky` in tests.completed), none of it sent here.
+describe.each(['0.27.0', '0.32.0', '0.34.0', '0.44.1', '0.47.0'])('pdi contract %s: events sent and received stay valid', (version) => {
   const C = `PDI-C${version.split('.')[1]}`;
   const dir = new URL(`./fixtures/pdi-contract/${version}/`, import.meta.url);
   const read = (name: string) => JSON.parse(readFileSync(new URL(name, dir), 'utf8'));
