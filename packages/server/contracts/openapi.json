@@ -6062,6 +6062,10 @@
                   "confirm": {
                     "type": "string",
                     "maxLength": 100
+                  },
+                  "dryRun": {
+                    "type": "boolean",
+                    "description": "Only count what would be erased; nothing changes and nothing is recorded"
                   }
                 }
               }

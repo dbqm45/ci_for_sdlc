@@ -152,6 +152,11 @@ describe('an organization erased on its request', () => {
 
     expect((await send(ada, 'POST', `/api/orgs/${orgId}/erase`, { confirm: 'Gamma' })).statusCode).toBe(400);
     expect((await send(bea, 'POST', `/api/orgs/${orgId}/erase`, { confirm: 'Gamma Org' })).statusCode).toBe(403);
+    // A dry run counts the same parts and changes nothing (the operator's command shows it first).
+    const dry = await send(ada, 'POST', `/api/orgs/${orgId}/erase`, { confirm: 'Gamma Org', dryRun: true });
+    expect(dry.json()).toEqual({ wouldErase: 'Gamma Org', workspaces: 1, people: 1, invitations: 1, usageEvents: 1, surveyAnswers: 1, betaEnrollments: 1 });
+    expect(filesContaining(dir, BEA.email!).length).toBeGreaterThan(0);
+    expect((await app.app.inject({ method: 'GET', url: '/api/erasures', headers: browser(ada) })).json()).toEqual([]);
     const erased = await send(ada, 'POST', `/api/orgs/${orgId}/erase`, { confirm: 'Gamma Org' });
     expect(erased.json()).toEqual({ erased: 'Gamma Org', workspaces: 1, people: 1, invitations: 1, usageEvents: 1, surveyAnswers: 1, betaEnrollments: 1 });
 

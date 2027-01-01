@@ -638,6 +638,13 @@ export class Accounts {
     });
   }
 
+  /** What eraseOrg would remove now, without removing it (the operator's dry run). */
+  eraseOrgCounts(orgId: string): { people: number; invitations: number } {
+    const members = new Set(this.memberships.filter((m) => m.orgId === orgId).map((m) => m.userId));
+    const people = [...members].filter((id) => !this.memberships.some((m) => m.userId === id && m.orgId !== orgId)).length;
+    return { people, invitations: this.invitations.filter((i) => i.orgId === orgId).length };
+  }
+
   /**
    * Erases an organization's people for good (T7): its memberships, invitations and the organization itself; a person
    * in no other organization is erased with their sessions. The first organization is refused.
