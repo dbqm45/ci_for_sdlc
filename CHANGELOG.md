@@ -4,6 +4,12 @@ Wszystkie istotne zmiany w aplikacji. Format według [Keep a Changelog](https://
 wersje według [Semantic Versioning](https://semver.org/lang/pl/). Najnowsza wersja jest na górze. Jak powstaje nowy
 wpis, opisuje [`docs/RELEASING.md`](docs/RELEASING.md).
 
+## [0.5.8] - 2027-01-01
+
+### Nowe
+
+- **server:** add operator command to erase a suite organization (#210)
+
 ## [0.5.7] - 2026-12-30
 
 ### Nowe
