@@ -1084,9 +1084,14 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
     },
   );
 
-  const eraseOrgBody = { type: 'object', required: ['confirm'], additionalProperties: false, properties: { confirm: { type: 'string', maxLength: 100 } } } as const;
+  const eraseOrgBody = {
+    type: 'object',
+    required: ['confirm'],
+    additionalProperties: false,
+    properties: { confirm: { type: 'string', maxLength: 100 }, dryRun: { type: 'boolean', description: 'Only count what would be erased; nothing changes and nothing is recorded' } },
+  } as const;
 
-  app.post<{ Params: { id: string }; Body: { confirm: string } }>(
+  app.post<{ Params: { id: string }; Body: { confirm: string; dryRun?: boolean } }>(
     '/api/orgs/:id/erase',
     {
       schema: {
@@ -1103,6 +1108,14 @@ export async function buildApp(opts: AppOptions): Promise<{ app: FastifyInstance
       if (!org) throw httpError(404, 'No such organization.');
       if (org.id === accounts.homeOrgId) throw httpError(409, 'The first organization cannot be erased.');
       if (req.body.confirm !== org.name) throw httpError(400, `Type the organization's name (${org.name}) in confirm to erase it.`);
+      if (req.body.dryRun) {
+        // The same parts as below, counted: the operator's command (src/erase-org-cli.ts) shows them before erasing.
+        const live = access.workspacesOf(org.id).length;
+        const archived = (await workspaces.deleted()).filter((d) => d.orgId === org.id).length;
+        const people = accounts.eraseOrgCounts(org.id);
+        const enrollment = await beta.countOrg(org.id);
+        return { wouldErase: org.name, workspaces: live + archived, people: people.people, invitations: people.invitations, usageEvents: await usage.countOrg(org.id), surveyAnswers: enrollment.answers, betaEnrollments: enrollment.enrollments };
+      }
       const at = new Date().toISOString();
       const by = actorOf(req) ?? 'operator';
       const live = access.workspacesOf(org.id);

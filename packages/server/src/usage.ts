@@ -162,6 +162,11 @@ export class Usage {
    * "first seen" notes. Events already sent to PostHog carry only pseudonyms; deleting them there is a step of its own
    * (docs/DATA-DELETION.md).
    */
+  /** How many events eraseOrg would drop now (the operator's dry run). */
+  async countOrg(orgId: string): Promise<number> {
+    return this.buffer.filter((e) => e.orgId === orgId).length + (await this.eventsOf(orgId)).length;
+  }
+
   async eraseOrg(orgId: string, workspaces: string[]): Promise<number> {
     this.buffer = this.buffer.filter((e) => e.orgId !== orgId);
     for (const w of workspaces) await this.backend.remove(`usage-seen-${w}.json`);

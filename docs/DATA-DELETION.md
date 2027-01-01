@@ -41,6 +41,24 @@ powstanie znowu, pusta, przy następnym logowaniu jej `admin`, dopóki organizac
 żądaniu odejścia poproś też o odebranie roli w suicie. Test `DEL-04` sprawdza, że po skasowaniu w katalogu danych nie
 ma ani e-maila, ani imienia, ani treści pracy zespołu.
 
+**Poleceniem, przy usuwaniu organizacji suity** (krok 5 planu `docs/plan-usuwanie-organizacji.md` w dbqm45/pdi; na
+serwerze suity robi to `scripts/delete-organization.sh` z dbqm45/di-deploy, po `org freeze` w DI Identity). W kontenerze
+usługi:
+
+```bash
+npm run erase-org -w @ci/server -- <alias> --dry-run
+npm run erase-org -w @ci/server -- <alias> --confirm <alias>
+```
+
+(w obrazie: `node --import tsx packages/server/src/erase-org-cli.ts …`). Polecenie znajduje organizację po aliasie
+suity i woła tę samą trasę przez działającą usługę (`http://127.0.0.1:$PORT`, token `CI_ADMIN_TOKEN`), bo organizacje,
+osoby i sesje usługa trzyma w pamięci: osobny proces zapisujący te pliki zostałby nadpisany przy następnej zmianie.
+`--dry-run` (w trasie `dryRun: true`) tylko liczy te same części i niczego nie zapisuje, także w rejestrze kasowań.
+Wypisuje jedną linię JSON z liczbami, bez nazw i danych. Odmawia (kod 2) przy złym aliasie, przy `--confirm` innym niż
+alias, bez `CI_SUITE_ORGANIZATION` albo `CI_ADMIN_TOKEN` i dla organizacji domyślnej (`CI_SUITE_ORGANIZATION`).
+Ponowne uruchomienie jest bezpieczne: gdy organizacji już nie ma, wypisuje zera (kod 0). Odmowa usługi (np. zły token)
+to kod 1. Testy `EOC-01`–`EOC-03`.
+
 **Co zostaje:** wpis w rejestrze kasowań (`GET /api/erasures`, operator): data, kto skasował, nazwa organizacji i
 liczby (przestrzenie, osoby, zaproszenia, zdarzenia, odpowiedzi). Bez e-maili i imion. Audyt pierwszej organizacji
 zawiera wpisy operatora o zespole (zgłoszenie, zatwierdzenie) z nazwą organizacji, bez e-maili.

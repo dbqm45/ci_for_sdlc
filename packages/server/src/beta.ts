@@ -399,6 +399,12 @@ export class BetaEnrollments {
 
   /** Every answer of one enrollment, oldest first (the operator reads them). */
   /** Erases an organization's application, enrollment and survey answers for good (T7); returns how many answers. */
+  /** What eraseOrg would drop now (the operator's dry run). */
+  async countOrg(orgId: string): Promise<{ enrollments: number; answers: number }> {
+    const answers = ((await this.backend.tail('beta-survey-answers', 100_000)) as SurveyAnswer[]).filter((a) => a?.orgId === orgId).length;
+    return { enrollments: this.all.filter((e) => e.orgId === orgId).length, answers };
+  }
+
   async eraseOrg(orgId: string): Promise<{ enrollments: number; answers: number }> {
     return this.serial(async () => {
       const ids = this.all.filter((e) => e.orgId === orgId).map((e) => e.id);
